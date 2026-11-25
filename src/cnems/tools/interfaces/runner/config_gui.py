@@ -22,7 +22,7 @@ from typing import Any, get_args, get_origin
 import dash_bootstrap_components as dbc
 from dash import dcc, html
 from dash.development.base_component import Component
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from cnems.common.common_config import CommonConfig, parse_config_file
 from cnems.definitions import PROJECT_ROOT
@@ -138,9 +138,16 @@ def _build_field_input(section: str, name: str, annotation: Any, current: Any) -
 
 
 def _build_section_rows(section: str, model_cls: type, instance: Any) -> list[Component]:
-    """Build one labeled form row per field of `model_cls`, populated from `instance`."""
+    """Build one labeled form row per field of `model_cls`, populated from `instance`.
+
+    Nested-model fields (e.g. `CommonConfig.accounting`) have no flat input and are left out,
+    so they take their defaults when the form is saved.
+    """
     rows: list[Component] = []
     for name, field in model_cls.model_fields.items():
+        base = _unwrap_optional(field.annotation)
+        if isinstance(base, type) and issubclass(base, BaseModel):
+            continue
         current = getattr(instance, name)
         component = _build_field_input(section, name, field.annotation, current)
         rows.append(

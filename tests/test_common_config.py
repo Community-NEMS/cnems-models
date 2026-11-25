@@ -15,6 +15,7 @@ import logging
 import pytest
 from pydantic import ValidationError
 
+from cnems.common.accounting.accounting_config import DEFAULT_ACCOUNTING_CONFIG
 from cnems.common.common_config import CommonConfig
 
 BASE_SCENARIO = 'mock_scenario'
@@ -161,3 +162,77 @@ def test_year_aggregation_settings_rejected(config_kwargs, overrides, match):
     """Invalid year-aggregation settings raise a validation error naming the problem."""
     with pytest.raises(ValidationError, match=match):
         CommonConfig(**(config_kwargs | overrides))
+
+
+# —————————————————————————————————————————————————————————————————— Accounting
+
+CUSTOM_ACCOUNTING = {
+    'currency_base_year': 2030,
+    'default_loan_life': 15,
+    'default_tech_life': 25,
+    'loan_rate': 0.07,
+    'min_loan_payments': 3,
+    'discount_rate': 0.04,
+}
+
+
+def test_accounting_defaults_to_a_copy(config_kwargs):
+    """Without an ``accounting`` entry, each config gets its own copy of the defaults."""
+    first = CommonConfig(**config_kwargs)
+    second = CommonConfig(**config_kwargs)
+    assert first.accounting == DEFAULT_ACCOUNTING_CONFIG
+    assert first.accounting is not DEFAULT_ACCOUNTING_CONFIG
+    assert first.accounting is not second.accounting
+
+    first.accounting.loan_rate = 0.09
+    assert DEFAULT_ACCOUNTING_CONFIG.loan_rate != 0.09
+    assert second.accounting == DEFAULT_ACCOUNTING_CONFIG
+
+
+def test_accounting_overrides_defaults(config_kwargs):
+    """A full ``accounting`` dict replaces the defaults."""
+    config = CommonConfig(**config_kwargs, accounting=CUSTOM_ACCOUNTING)
+    assert config.accounting.model_dump() == CUSTOM_ACCOUNTING
+
+
+@pytest.mark.parametrize(
+    'override',
+    [
+        pytest.param({'loan_rate': 5}, id='percent_loan_rate'),
+        pytest.param({'min_loan_payments': 0}, id='zero_min_payments'),
+        pytest.param({'discount_rate': None}, id='missing_value'),
+    ],
+)
+def test_accounting_invalid_values_raise(config_kwargs, override):
+    """Nested ``AccountingConfig`` validation runs when ``CommonConfig`` is built."""
+    with pytest.raises(ValidationError):
+        CommonConfig(**config_kwargs, accounting={**CUSTOM_ACCOUNTING, **override})
+
+
+def test_accounting_partial_table_raises(config_kwargs):
+    """A partial ``accounting`` table is rejected rather than filled from the defaults."""
+    with pytest.raises(ValidationError):
+        CommonConfig(**config_kwargs, accounting={'loan_rate': 0.06})
+
+
+def test_accounting_from_toml(config_kwargs, tmp_path):
+    """A ``[common.accounting]`` table is parsed by ``CommonConfig.from_toml``."""
+    lines = ['[common]']
+    # TOML has no null, and aggregate_start_year has no default, so give it a year
+    for key, value in {**config_kwargs, 'aggregate_start_year': 2025}.items():
+        if isinstance(value, bool):
+            lines.append(f'{key} = {str(value).lower()}')
+        elif isinstance(value, (int, list)):
+            lines.append(f'{key} = {value!r}')
+        else:
+            lines.append(f"{key} = '{value}'")
+    lines.append('[common.accounting]')
+    lines.extend(f'{key} = {value}' for key, value in CUSTOM_ACCOUNTING.items())
+    lines.append('[other_section]')
+    lines.append('flag = true')
+    path = tmp_path / 'config.toml'
+    path.write_text('\n'.join(lines))
+
+    config, remainder = CommonConfig.from_toml(path)
+    assert config.accounting.model_dump() == CUSTOM_ACCOUNTING
+    assert remainder == {'other_section': {'flag': True}}

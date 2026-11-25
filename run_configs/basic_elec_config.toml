@@ -23,6 +23,16 @@ summary_years = [2025, 2030] # evaluation years / aggregation summary years (if 
 # strict validation will terminate the run on data validation errors and should normally = true
 strict_validation = true
 
+# Accounting settings (optional).  Omit the table to use the defaults shown; if given, every
+# field is required.  Rates are decimals, not percentages.
+# [common.accounting]
+# currency_base_year = 2025
+# default_loan_life = 20
+# default_tech_life = 30
+# loan_rate = 0.05
+# min_loan_payments = 5
+# discount_rate = 0.03
+
 [natural_gas]
 
 input_path = 'input/natural_gas'

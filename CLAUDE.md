@@ -28,7 +28,10 @@ model-specific configuration such as `src/cnems/models/electricity/elec_config.p
 a TOML with `[common]` and `[elec_config]` sections via `CommonConfig.from_toml(path)` (or
 `parse_config_file(path)`), which returns `(common_config, remainder_dict)`. Enums (`RunMode`,
 `ModelType`, `ExpansionLearningType`, `LoadScaleMode`, `ReserveType`, `RPSRequirementType`) are used to control
-modes/configuration options. See `run_configs/*.toml` and `tests/electric/basic_elec_config.toml` for
+modes/configuration options. Accounting settings (loan/discount rates, currency base year, loan
+terms) live on `CommonConfig.accounting`, an `AccountingConfig`
+(`src/cnems/common/accounting/accounting_config.py`) read from an optional `[common.accounting]`
+table and defaulting to `DEFAULT_ACCOUNTING_CONFIG`. See `run_configs/*.toml` and `tests/electric/basic_elec_config.toml` for
 working examples.
 
 ## Commands

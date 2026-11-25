@@ -13,8 +13,19 @@ import tomllib
 from logging import getLogger
 from pathlib import Path
 
-from pydantic import BaseModel, PrivateAttr, ValidationError, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    PrivateAttr,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
+from cnems.common.accounting.accounting_config import (
+    DEFAULT_ACCOUNTING_CONFIG,
+    AccountingConfig,
+)
 from cnems.common.models_modes import ModelType, RunMode
 from cnems.definitions import PROJECT_ROOT
 
@@ -39,6 +50,11 @@ class CommonConfig(BaseModel):
     aggregate_start_year: int | None
     summary_years: list[int]
     strict_validation: bool = True
+    # accounting settings from the ``[common.accounting]`` table; all fields or none.  Each config
+    # gets its own copy of the default so edits never reach ``DEFAULT_ACCOUNTING_CONFIG``.
+    accounting: AccountingConfig = Field(
+        default_factory=lambda: DEFAULT_ACCOUNTING_CONFIG.model_copy()
+    )
     # the claimed ``<output_path>/<scenario_name>[_<n>]`` folder; set by ``make_scenario_dir``
     _output_folder: Path | None = PrivateAttr(default=None)
 

@@ -22,7 +22,7 @@ logger = getLogger(name=__name__)
 # —————————————————————————————————————————————————————————————————— Helper Functions
 
 
-def annuity_to_pv(rate: float, periods: float) -> float | Expression:
+def annuity_to_pv(rate: float, periods: float) -> float:
     """
     Factor converting a uniform annuity to its present value.
 
@@ -35,7 +35,7 @@ def annuity_to_pv(rate: float, periods: float) -> float | Expression:
 
     Returns
     -------
-    float | Expression
+    float
         Present value of one unit paid each period.
     """
     if rate == 0:
@@ -43,7 +43,7 @@ def annuity_to_pv(rate: float, periods: float) -> float | Expression:
     return ((1 + rate) ** periods - 1) / (rate * (1 + rate) ** periods)
 
 
-def pv_to_annuity(rate: float, periods: float) -> float | Expression:
+def pv_to_annuity(rate: float, periods: float) -> float:
     """
     Factor converting a present value to a uniform annuity (capital recovery factor).
 
@@ -56,7 +56,7 @@ def pv_to_annuity(rate: float, periods: float) -> float | Expression:
 
     Returns
     -------
-    float | Expression
+    float
         Per-period payment that repays one unit of present value.
     """
     if rate == 0:
@@ -64,7 +64,7 @@ def pv_to_annuity(rate: float, periods: float) -> float | Expression:
     return (rate * (1 + rate) ** periods) / ((1 + rate) ** periods - 1)
 
 
-def fv_to_pv(rate: float, periods: float) -> float | Expression:
+def fv_to_pv(rate: float, periods: float) -> float:
     """
     Factor discounting a future value to its present value.
 
@@ -77,7 +77,7 @@ def fv_to_pv(rate: float, periods: float) -> float | Expression:
 
     Returns
     -------
-    float | Expression
+    float
         Present value of one unit received `periods` from now.
     """
     if rate == 0:
@@ -156,7 +156,6 @@ def loan_cost(
         # Discounted result
 
         # calculate PV of all annuity payments
-        # pyrefly: ignore[unsupported-operation]  - pyomo Var/Expression arithmetic is untyped
         future_value = annuity_payment * annuity_to_pv(rate=discount_rate, periods=periods)
 
         # * pv_to_annuity(
@@ -167,7 +166,6 @@ def loan_cost(
         # )  # PV of all reamortised costs (within planning horizon)
 
         # bring the future cost to discounted present value
-        # pyrefly: ignore[unsupported-operation]  - pyomo Var/Expression arithmetic is untyped
         present_value = future_value * fv_to_pv(discount_rate, vintage - p_0)
 
     return present_value
@@ -220,7 +218,6 @@ def fixed_or_variable_cost(
         # Discounted result
         first_cost_year = p - preceding_costed_years
         return (
-            # pyrefly: ignore[unsupported-operation]  - pyomo Var/Expression arithmetic is untyped
             annual_cost
             * annuity_to_pv(
                 discount_rate, int(costed_years)

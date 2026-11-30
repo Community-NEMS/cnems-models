@@ -856,8 +856,12 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
             acct = common_config.accounting
             last_year = max(self.year)
 
-            def discounted_loan_cost(capacity: Any, unit_cost: Any, vintage: int) -> Any:
-                """Discounted loan cost (DLC) of ``capacity * unit_cost`` built in ``vintage``.
+            def discounted_loan_cost(capacity: Any, unit_cost: Any, year: int) -> Any:
+                """Discounted loan cost (DLC) of ``capacity * unit_cost`` built in ``year``.
+
+                A representative year stands for its block of calendar years (``weight_year``)
+                and its capacity serves the whole block, so the loan begins in the block's first
+                year.  Without aggregation the block is ``year`` alone.
 
                 Parameters
                 ----------
@@ -865,14 +869,15 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
                     Capacity built (a number or pyomo component).
                 unit_cost : Any
                     Overnight cost per unit capacity (a number or pyomo expression).
-                vintage : int
-                    Build year, when the loan begins.
+                year : int
+                    Representative year of the build.
 
                 Returns
                 -------
                 Any
                     The loan payments within the horizon, discounted to ``currency_base_year``.
                 """
+                vintage = year - int(pyo.value(self.weight_year[year])) + 1  # block's first year
                 return loan_cost(
                     capacity=capacity,
                     capacity_cost=unit_cost,
@@ -923,7 +928,7 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
                                 initial_cost=m.capital_cost_initial[r, tech, step],
                                 learning_rate=m.learning_rate[tech],
                             ),
-                            vintage=y,
+                            year=y,
                         )
                         for (r, tech, step, y) in m.capacity_build_index
                     )
@@ -952,7 +957,7 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
                         discounted_loan_cost(
                             capacity=m.capacity_builds[r, tech, step, y],
                             unit_cost=m.capital_cost[r, tech, step, y],
-                            vintage=y,
+                            year=y,
                         )
                         for (r, tech, step, y) in m.capacity_build_index
                     )

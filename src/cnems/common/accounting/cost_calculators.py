@@ -88,8 +88,6 @@ def fv_to_pv(rate: float, periods: float) -> float:
 # —————————————————————————————————————————————————————————————————— Accounting
 
 
-# TODO:  Figure out if we need to refine p_0 here to be the first year of
-#        an aggregation, if aggregation = True.  RN, it is the trail (analysis) year
 def loan_cost(
     capacity: float | Var,  #| ComponentData,
     capacity_cost: float | Expression,

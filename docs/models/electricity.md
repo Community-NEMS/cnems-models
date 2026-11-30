@@ -235,19 +235,22 @@ Capacity expansion cost, (4a) when `expansion_learning_type` is `nonlinear` and 
 `disabled`. It applies only when `capacity_expansion` is true; otherwise $C_{exp} = 0$.
 
 Builds are financed by a loan. Each build's overnight cost $C$ is charged as its discounted loan cost
-$DLC_y(C)$: the sum of the level payments on a loan of $C$ starting in the build year $y$, counted through the last
-model year $y_e$ (but at least $n_{min}$, and at most the loan term), each discounted to $y_0$:
+$DLC_y(C)$: the sum of the level payments on a loan of $C$ starting in the year $v_y$, counted through the last
+model year $y_e$ (but at least $n_{min}$, and at most the loan term), each discounted to $y_0$. A build in
+representative year $y$ serves every calendar year $y$ stands for, so its loan starts in the first of them,
+$v_y = y - WY_y + 1$; without year aggregation $WY_y = 1$ and $v_y = y$:
 
 $$
 \begin{aligned}
-DLC_y(C) &= C \times CRF(i_L, N_L) \times PVA(d, n_y) \times (1+d)^{-(y - y_0)} \\
-n_y &= \min\big(\max(y_e - y + 1,\ n_{min}),\ N_L\big) \\
+DLC_y(C) &= C \times CRF(i_L, N_L) \times PVA(d, n_y) \times (1+d)^{-(v_y - y_0)} \\
+v_y &= y - WY_y + 1 \\
+n_y &= \min\big(\max(y_e - v_y + 1,\ n_{min}),\ N_L\big) \\
 CRF(i, n) &= \frac{i (1+i)^n}{(1+i)^n - 1}, \qquad PVA(i, n) = \frac{(1+i)^n - 1}{i (1+i)^n}
 \end{aligned} \tag{4}
 $$
 
 $CRF$ turns the overnight cost into the annual loan payment and $PVA$ values $n_y$ end-of-year payments
-at the start of year $y$. $DLC$ is `loan_cost` in `src/cnems/common/accounting/cost_calculators.py`; its
+at the start of year $v_y$. $DLC$ is `loan_cost` in `src/cnems/common/accounting/cost_calculators.py`; its
 inputs come from `CommonConfig.accounting` (`[common.accounting]`, defaulting to
 `DEFAULT_ACCOUNTING_CONFIG`). Payments past $y_e$ are not counted unless $n_{min}$ requires them. Only
 the expansion cost is discounted for now; the other terms of (1) are not.
@@ -1003,5 +1006,8 @@ representative year is charged for every calendar year it stands in for:
 - operating reserve cost ($C_{op}$, eq. 8)
 
 The capacity expansion cost ($C_{exp}$, eq. 4a/4b) is **not** weighted: a build is a one-time
-cost, incurred once whichever year it is placed in. The constraints do not use $WY_y$; each
+cost, financed once. Its timing does follow the block, though: a build in representative year $y$
+is financed from the first calendar year $y$ stands for, $v_y = y - WY_y + 1$ (eq. 4), since that
+is when the model has its capacity in service. With `aggregate_start_year = 2023` and
+`summary_years = [2025, 2030, 2035]`, a 2030 build is financed from 2026. The constraints do not use $WY_y$; each
 representative year is operated as a single typical year.

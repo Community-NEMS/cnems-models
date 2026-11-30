@@ -147,6 +147,11 @@ in reserve times $HW_h$, not energy delivered. Capacities and line limits are in
 | $RTUB_{rt,t}$                     | reserve_tech_limit       | $\mathbb{R}^+_0$ | Maximum share of capacity that can provide reserve type $rt$                                 | fraction                   |
 | $CAPCL_{r,t,s,y}$                 | capital_cost             | $\mathbb{R}^+_0$ | Cost to build capacity, from `capital_cost`; the linear mode reprices it before each solve   | USD/MW                     |
 | $CAPC0_{r,t,s}$                   | capital_cost_initial     | $\mathbb{R}^+_0$ | Initial cost to build capacity, scaled by the learning multiplier in the learning modes      | USD/MW                     |
+| $i_L$                             | accounting.loan_rate          | $\mathbb{R}^+$   | Interest rate on the loans that finance builds                                               | fraction/yr                |
+| $N_L$                             | accounting.default_loan_life  | $\mathbb{I}^+$   | Loan term                                                                                    | years                      |
+| $n_{min}$                         | accounting.min_loan_payments  | $\mathbb{I}^+$   | Fewest loan payments counted when the horizon ends sooner                                    | payments                   |
+| $d$                               | accounting.discount_rate      | $\mathbb{R}^+$   | Discount rate                                                                                | fraction/yr                |
+| $y_0$                             | accounting.currency_base_year | $\mathbb{I}$     | Year costs are discounted to                                                                 | year                       |
 | $LR_t$                            | learning_rate            | $\mathbb{R}^+_0$ | Learning curve exponent                                                                      | unitless                   |
 | $SCL_t$                           | supply_curve_learning    | $\mathbb{R}^+$   | Baseline capacity the learning curve is measured from. Must be strictly positive, since the curve divides by it and needs the base of the fractional power to stay positive | MW                         |
 | $RPSMIN_{g,k,y}$                  | rps_min_share            | $[0, 1]$         | Minimum share of the region key's annual load that group $g$ must generate under a Build To Minima requirement | fraction                   |
@@ -229,10 +234,28 @@ $$
 Capacity expansion cost, (4a) when `expansion_learning_type` is `nonlinear` and (4b) when it is `linear` or
 `disabled`. It applies only when `capacity_expansion` is true; otherwise $C_{exp} = 0$.
 
+Builds are financed by a loan. Each build's overnight cost $C$ is charged as its discounted loan cost
+$DLC_y(C)$: the sum of the level payments on a loan of $C$ starting in the build year $y$, counted through the last
+model year $y_e$ (but at least $n_{min}$, and at most the loan term), each discounted to $y_0$:
+
 $$
 \begin{aligned}
-C_{exp} = &\sum_{{r,t,s,y} \in \Theta_{new}} CAPC0_{r,t,s} \\
-&\times \left (\frac{ SCL_t + \sum_{{r',t',s'} \in \Theta_{cc0} | t' = t}{ \sum_{y' \in Y | y'\lt y}{\mathbf{CAP^{new}}_{r',t,s',y'}}} }{SCL_t} \right) ^{-LR_t} \times \mathbf{CAP^{new}}_{r,t,s,y} \\
+DLC_y(C) &= C \times CRF(i_L, N_L) \times PVA(d, n_y) \times (1+d)^{-(y - y_0)} \\
+n_y &= \min\big(\max(y_e - y + 1,\ n_{min}),\ N_L\big) \\
+CRF(i, n) &= \frac{i (1+i)^n}{(1+i)^n - 1}, \qquad PVA(i, n) = \frac{(1+i)^n - 1}{i (1+i)^n}
+\end{aligned} \tag{4}
+$$
+
+$CRF$ turns the overnight cost into the annual loan payment and $PVA$ values $n_y$ end-of-year payments
+at the start of year $y$. $DLC$ is `loan_cost` in `src/cnems/common/accounting/cost_calculators.py`; its
+inputs come from `CommonConfig.accounting` (`[common.accounting]`, defaulting to
+`DEFAULT_ACCOUNTING_CONFIG`). Payments past $y_e$ are not counted unless $n_{min}$ requires them. Only
+the expansion cost is discounted for now; the other terms of (1) are not.
+
+$$
+\begin{aligned}
+C_{exp} = &\sum_{{r,t,s,y} \in \Theta_{new}} DLC_y \Big( CAPC0_{r,t,s} \\
+&\times \left (\frac{ SCL_t + \sum_{{r',t',s'} \in \Theta_{cc0} | t' = t}{ \sum_{y' \in Y | y'\lt y}{\mathbf{CAP^{new}}_{r',t,s',y'}}} }{SCL_t} \right) ^{-LR_t} \times \mathbf{CAP^{new}}_{r,t,s,y} \Big) \\
 &\quad \text{if expansion learning type} = \mathtt{nonlinear}
 \end{aligned} \tag{4a}
 $$
@@ -260,7 +283,7 @@ source data, which predates AEO2026; geothermal, for one, is 8 percent there and
 
 $$
 \begin{aligned}
-C_{exp} = &\sum_{{r,t,s,y} \in \Theta_{new}}{ CAPCL_{r,t,s,y} \times \mathbf{CAP^{new}}_{r,t,s,y}} \\
+C_{exp} = &\sum_{{r,t,s,y} \in \Theta_{new}}{ DLC_y \big( CAPCL_{r,t,s,y} \times \mathbf{CAP^{new}}_{r,t,s,y} \big)} \\
 &\quad \text{if expansion learning type} \neq \mathtt{nonlinear}
 \end{aligned} \tag{4b}
 $$

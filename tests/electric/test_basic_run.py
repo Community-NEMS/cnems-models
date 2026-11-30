@@ -139,17 +139,28 @@ _GATED_BY_SWITCH = {
 # Wind and solar supply no reserves, so the old source left both sets empty: regulation was 1% of
 # load and the flex requirement was zero.  Only this config turns on operating reserves, and its
 # variable and constraint counts do not move, since the fix adds terms to existing constraints.
+# Note: the four capacity_expansion=True expected total costs were re-captured (2026-11-30) when
+# builds were priced as a loan instead of at their full overnight cost.  `capacity_expansion_cost`
+# now charges each build its discounted loan cost (`loan_cost`, DLC in docs/models/electricity.md)
+# at the `DEFAULT_ACCOUNTING_CONFIG` settings: a 5%, 20-year loan, only the payments through the
+# last model year (but at least 5) counted, discounted at 3% to 2025.  A build costs ~43% of its
+# overnight cost in 2025 and ~32% in 2030.  reserve_with_expansion_no_learning fell 12.9%
+# (8070923124.59 -> 7027315630.64), reserve_spinning_with_expansion_no_learning 12.9%
+# (8081343408.89 -> 7037725703.99), nonlinear_learning_with_reserve 13.5% (8168017354.43 ->
+# 7069235484.61) and expansion_no_learning 0.03% (6474740524.53 -> 6472764043.51), which builds
+# little.  For the reserve case the drop matches the overnight cost minus the DLC of nearly the
+# same builds.  The other configs, and all variable and constraint counts, are unchanged.
 configs = [
     ('basic', 8152448639.12, 17430, 19182),
     ('exchange', 7069030790.54, 20886, 22830),
-    ('expansion_no_learning', 6474740524.53, 17604, 19308),
+    ('expansion_no_learning', 6472764043.51, 17604, 19308),
     ('ramping', 8225257879.01, 32406, 41646),
-    ('reserve_with_expansion_no_learning', 8070923124.59, 18756, 22188),
+    ('reserve_with_expansion_no_learning', 7027315630.64, 18756, 22188),
     # no good starting value,
     # but got 20% reduction after reformulating to honor sparsity from the upper bound table
     (
         'reserve_spinning_with_expansion_no_learning',
-        8081343408.89,
+        7037725703.99,
         51588,
         56748,
     ),
@@ -158,7 +169,7 @@ configs = [
     # builds nothing, the learning term multiplies zero, and the case would pin solver tolerance
     # noise rather than model behavior.  Counts match the reserve/expansion case above because
     # only the objective expression differs between learning modes.
-    ('nonlinear_learning_with_reserve', 8168017354.43, 18756, 22188),
+    ('nonlinear_learning_with_reserve', 7069235484.61, 18756, 22188),
 ]
 
 # Nonlinear learning solves through IPOPT, whose termination tolerance is much looser than the LP

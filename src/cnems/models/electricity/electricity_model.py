@@ -6,9 +6,11 @@ constraints, plus additional misc support functions.
 
 from collections import defaultdict
 from logging import getLogger
+from typing import Any
 
 import pyomo.environ as pyo
 
+from cnems.common.accounting.cost_calculators import loan_cost
 from cnems.common.common_config import CommonConfig
 from cnems.common.integrated_model import IntegratedModel
 from cnems.common.validators import region_check
@@ -849,6 +851,40 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
 
         # if capacity expansion is on
         if elec_config.capacity_expansion:
+            # builds are financed by a loan; only its payments within the horizon are costed,
+            # discounted to the currency base year (see `loan_cost`)
+            acct = common_config.accounting
+            last_year = max(self.year)
+
+            def discounted_loan_cost(capacity: Any, unit_cost: Any, vintage: int) -> Any:
+                """Discounted loan cost (DLC) of ``capacity * unit_cost`` built in ``vintage``.
+
+                Parameters
+                ----------
+                capacity : Any
+                    Capacity built (a number or pyomo component).
+                unit_cost : Any
+                    Overnight cost per unit capacity (a number or pyomo expression).
+                vintage : int
+                    Build year, when the loan begins.
+
+                Returns
+                -------
+                Any
+                    The loan payments within the horizon, discounted to ``currency_base_year``.
+                """
+                return loan_cost(
+                    capacity=capacity,
+                    capacity_cost=unit_cost,
+                    loan_rate=acct.loan_rate,
+                    loan_lifetime=acct.default_loan_life,
+                    min_loan_payments=acct.min_loan_payments,
+                    p_0=acct.currency_base_year,
+                    p_e=last_year,
+                    discount_rate=acct.discount_rate,
+                    vintage=vintage,
+                )
+
             # nonlinear expansion costs
             if elec_config.expansion_learning_type == ExpansionLearningType.NONLINEAR:
 
@@ -857,7 +893,8 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
 
                     Applies when the learning switch is set to the nonlinear option.  The curve
                     itself lives in ``learning.py``.  The linear path reaches the same curve
-                    through ``learning.cost_learning_func``.
+                    through ``learning.cost_learning_func``.  The learned overnight cost of each
+                    build is financed through ``discounted_loan_cost``.
 
                     Returns
                     -------
@@ -865,23 +902,28 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
                         Capacity expansion cost component (nonlinear learning)
                     """
                     return sum(
-                        learning_cost(
-                            build_quantity=m.capacity_builds[r, tech, step, y],
-                            # Experience is this technology's builds across every region and step,
-                            # in years strictly before y, so a build never discounts its own cost.
-                            cumulative_quantity=sum(
-                                m.capacity_builds[region, other_tech, other_step, year]
-                                for (
-                                    region,
-                                    other_tech,
-                                    other_step,
-                                    year,
-                                ) in m.capacity_build_index
-                                if other_tech == tech and year < y
+                        discounted_loan_cost(
+                            capacity=1.0,  # learning_cost is the build's total overnight cost
+                            unit_cost=learning_cost(
+                                build_quantity=m.capacity_builds[r, tech, step, y],
+                                # Experience is this technology's builds across every region
+                                # and step, in years strictly before y, so a build never
+                                # discounts its own cost.
+                                cumulative_quantity=sum(
+                                    m.capacity_builds[region, other_tech, other_step, year]
+                                    for (
+                                        region,
+                                        other_tech,
+                                        other_step,
+                                        year,
+                                    ) in m.capacity_build_index
+                                    if other_tech == tech and year < y
+                                ),
+                                baseline_quantity=m.supply_curve_learning[tech],
+                                initial_cost=m.capital_cost_initial[r, tech, step],
+                                learning_rate=m.learning_rate[tech],
                             ),
-                            baseline_quantity=m.supply_curve_learning[tech],
-                            initial_cost=m.capital_cost_initial[r, tech, step],
-                            learning_rate=m.learning_rate[tech],
+                            vintage=y,
                         )
                         for (r, tech, step, y) in m.capacity_build_index
                     )
@@ -897,15 +939,21 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
                 def capacity_expansion_cost(m: PowerModel):
                     """Capacity expansion cost component for the objective function.
 
-                    Applies when the learning switch is set to the linear option.
+                    Applies when the learning switch is set to the linear or disabled option.
+                    Each build's overnight cost (``capital_cost``, repriced between solves in the
+                    linear mode) is financed through ``discounted_loan_cost``.
 
                     Returns
                     -------
-                    int
-                        Capacity expansion cost component (linear learning)
+                    pyomo expression
+                        Capacity expansion cost component (linear or no learning)
                     """
                     return sum(
-                        m.capital_cost[r, tech, step, y] * m.capacity_builds[r, tech, step, y]
+                        discounted_loan_cost(
+                            capacity=m.capacity_builds[r, tech, step, y],
+                            unit_cost=m.capital_cost[r, tech, step, y],
+                            vintage=y,
+                        )
                         for (r, tech, step, y) in m.capacity_build_index
                     )
 

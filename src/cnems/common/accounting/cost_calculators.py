@@ -180,17 +180,17 @@ def loan_cost(
 def fixed_or_variable_cost(
     annual_cap_or_flow: float | Var,
     cost_factor: float | Expression,
-    preceding_costed_years: int,
+    costed_years: int,
     discount_rate: float | None,
     p_0: int,
     p: int,
 ) -> float | Expression:
     """
-    Cost of an annual fixed or variable charge, incurred over the years preceding ``p``.
+    Cost of an annual fixed or variable charge, incurred in each of the years ``p`` stands for.
 
-    Note:  When years are aggregated in CNEMS, the trail year drives the boat, so we need to
-           know how many years are being aggregated forward, and use the number of years to
-           calculate the first costed year, which precedes the evaluation period, ``p``.
+    Note:  When years are aggregated in CNEMS, a representative year ``p`` stands for itself and
+           the years since the previous one (the trail year drives the boat), so the costed years
+           run from ``p - costed_years + 1`` through ``p``.  Pass ``weight_year[p]``.
 
     Timing:  each year's cost is incurred at the end of that year and discounted to the start
     of ``p_0``, the same convention as ``loan_cost``.
@@ -201,9 +201,9 @@ def fixed_or_variable_cost(
         Capacity (fixed cost) or annual flow (variable cost).
     cost_factor : float | Expression
         Cost per unit of `annual_cap_or_flow`.
-    preceding_costed_years : int
-        Number of years before `p` that are aggregated into it and also costed.  Without
-        aggregation, this should be zero.
+    costed_years : int
+        Number of calendar years ``p`` stands for, ending with ``p``: its year weight.  Without
+        aggregation, this is 1.
     discount_rate : float | None
         Discount rate; falsy gives an undiscounted result.
     p_0 : int
@@ -216,16 +216,18 @@ def fixed_or_variable_cost(
     float | Expression
         A number for numeric inputs, a pyomo Expression for pyomo inputs.
     """
+    if costed_years < 1:
+        raise ValueError('costed_years must be >= 1')
+
     # pyrefly: ignore[unsupported-operation]  - pyomo Var/Expression arithmetic is untyped
     annual_cost = annual_cap_or_flow * cost_factor  # annual fixed, variable, or emission cost
-    costed_years = preceding_costed_years + 1  # the preceding years plus p itself
 
     if not discount_rate:
         # Undiscounted result
         return annual_cost * costed_years  # annual cost times years paying that cost
     else:
         # Discounted result
-        first_cost_year = p - preceding_costed_years
+        first_cost_year = p - costed_years + 1
         return (
             annual_cost
             # PV of the annual costs at the start of the first costed year

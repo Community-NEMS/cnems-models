@@ -147,20 +147,25 @@ def test_loan_cost_worth_principal_at_loan_rate(rate: float) -> None:
     assert result == pytest.approx(CAPACITY * CAPACITY_COST)
 
 
-@pytest.mark.parametrize('preceding_costed_years', [0, 2])
-def test_fixed_or_variable_cost(preceding_costed_years: int) -> None:
-    """Annual cost is charged in ``p`` and each of the ``preceding_costed_years`` before it."""
+@pytest.mark.parametrize('costed_years', [1, 3])
+def test_fixed_or_variable_cost(costed_years: int) -> None:
+    """Annual cost is charged in ``p`` and the years before it, ``costed_years`` in all."""
     annual, factor, p = 5.0, 100.0, VINTAGE
-    result = fixed_or_variable_cost(
-        annual, factor, preceding_costed_years, CFG.discount_rate, P_0, p
-    )
-    first_year = p - preceding_costed_years
-    expected = discounted_payments(annual * factor, first_year, preceding_costed_years + 1)
+    result = fixed_or_variable_cost(annual, factor, costed_years, CFG.discount_rate, P_0, p)
+    first_year = p - costed_years + 1
+    expected = discounted_payments(annual * factor, first_year, costed_years)
     assert result == pytest.approx(expected)
 
 
-@pytest.mark.parametrize('preceding_costed_years', [0, 2])
-def test_fixed_or_variable_cost_undiscounted(preceding_costed_years: int) -> None:
+@pytest.mark.parametrize('costed_years', [1, 3])
+def test_fixed_or_variable_cost_undiscounted(costed_years: int) -> None:
     """Without discounting, the cost is the annual cost times the years costed."""
-    result = fixed_or_variable_cost(5.0, 100.0, preceding_costed_years, None, P_0, VINTAGE)
-    assert result == pytest.approx(500.0 * (preceding_costed_years + 1))
+    result = fixed_or_variable_cost(5.0, 100.0, costed_years, None, P_0, VINTAGE)
+    assert result == pytest.approx(500.0 * costed_years)
+
+
+@pytest.mark.parametrize('costed_years', [0, -1])
+def test_fixed_or_variable_cost_rejects_nonpositive_years(costed_years: int) -> None:
+    """``costed_years`` must be at least 1."""
+    with pytest.raises(ValueError, match='costed_years'):
+        fixed_or_variable_cost(5.0, 100.0, costed_years, CFG.discount_rate, P_0, VINTAGE)

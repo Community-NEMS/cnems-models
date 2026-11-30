@@ -255,6 +255,16 @@ inputs come from `CommonConfig.accounting` (`[common.accounting]`, defaulting to
 `DEFAULT_ACCOUNTING_CONFIG`). Payments past $y_e$ are not counted unless $n_{min}$ requires them. Only
 the expansion cost is discounted for now; the other terms of (1) are not.
 
+!!! warning "Gaps between summary years without aggregation"
+
+    $n_y$ counts every calendar year from $v_y$ through $y_e$, so it assumes the model represents
+    all of them. That holds with year aggregation on. With `aggregate_years = false` and gaps between
+    the summary years, the gap years are not represented and none of their operating costs are
+    counted, but the loan payments falling in them still are. With summary years 2025 and 2030, a
+    2025 build is charged 6 payments (2025–2030) against 2 represented years of operation. Capital
+    costs in such runs are approximate, overstated relative to the operating costs; turn on year
+    aggregation when that balance matters.
+
 $$
 \begin{aligned}
 C_{exp} = &\sum_{{r,t,s,y} \in \Theta_{new}} DLC_y \Big( CAPC0_{r,t,s} \\
@@ -944,6 +954,8 @@ For example, with `aggregate_start_year = 2023` and `summary_years = [2025, 2030
 
 Years before `aggregate_start_year` and after the last summary year are not represented at all.
 With `aggregate_years = false`, `year_map` is the identity on `summary_years` and every weight is 1.
+If the summary years then have gaps, the years between them are not represented, but loans still
+count payments in them, so capital costs are approximate (see the note under eq. 4).
 
 #### What is aggregated
 

@@ -861,7 +861,10 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
 
                 A representative year stands for its block of calendar years (``weight_year``)
                 and its capacity serves the whole block, so the loan begins in the block's first
-                year.  Without aggregation the block is ``year`` alone.
+                year.  Without aggregation the block is ``year`` alone.  Payments are counted in
+                every calendar year through the last model year, so with gaps between
+                non-aggregated summary years they include unrepresented years and the capital
+                cost is approximate (see the DLC note in ``docs/models/electricity.md``).
 
                 Parameters
                 ----------

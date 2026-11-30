@@ -104,6 +104,12 @@ def loan_cost(
     """
     Cost of the loan financing a capacity investment, within the planning horizon.
 
+    Timing:  payments are level and made at the end of each year, starting in ``vintage``, and
+    are discounted to the start of ``p_0``.  This is the convention ``pv_to_annuity`` (the
+    capital recovery factor) assumes, so when ``discount_rate == loan_rate`` and every payment
+    falls in the horizon, the payments are worth exactly the principal at the start of
+    ``vintage``.
+
     Parameters
     ----------
     capacity : float | Var
@@ -155,8 +161,8 @@ def loan_cost(
     else:
         # Discounted result
 
-        # calculate PV of all annuity payments
-        future_value = annuity_payment * annuity_to_pv(rate=discount_rate, periods=periods)
+        # PV of the counted payments at the start of the vintage year
+        pv_at_vintage = annuity_payment * annuity_to_pv(rate=discount_rate, periods=periods)
 
         # * pv_to_annuity(
         #     discount_rate, tech_lifetime
@@ -165,8 +171,8 @@ def loan_cost(
         #     discount_rate, min(tech_lifetime, p_e - vintage)
         # )  # PV of all reamortised costs (within planning horizon)
 
-        # bring the future cost to discounted present value
-        present_value = future_value * fv_to_pv(discount_rate, vintage - p_0)
+        # discount from the start of the vintage year to the start of p_0
+        present_value = pv_at_vintage * fv_to_pv(discount_rate, vintage - p_0)
 
     return present_value
 
@@ -185,6 +191,9 @@ def fixed_or_variable_cost(
     Note:  When years are aggregated in CNEMS, the trail year drives the boat, so we need to
            know how many years are being aggregated forward, and use the number of years to
            calculate the first costed year, which precedes the evaluation period, ``p``.
+
+    Timing:  each year's cost is incurred at the end of that year and discounted to the start
+    of ``p_0``, the same convention as ``loan_cost``.
 
     Parameters
     ----------
@@ -219,8 +228,8 @@ def fixed_or_variable_cost(
         first_cost_year = p - preceding_costed_years
         return (
             annual_cost
-            * annuity_to_pv(
-                discount_rate, int(costed_years)
-            )  # PV of annual costs over this period, discounted
-            * fv_to_pv(discount_rate, int(first_cost_year - p_0))  # discounted from p to p_0
+            # PV of the annual costs at the start of the first costed year
+            * annuity_to_pv(discount_rate, costed_years)
+            # discounted from the start of the first costed year to the start of p_0
+            * fv_to_pv(discount_rate, first_cost_year - p_0)
         )

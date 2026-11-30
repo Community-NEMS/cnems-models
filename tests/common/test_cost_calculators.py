@@ -129,6 +129,24 @@ def test_loan_cost_rejects_nonpositive_min_payments(min_loan_payments: int) -> N
         _loan_cost(VINTAGE + LOAN_LIFE, min_loan_payments, CFG.discount_rate)
 
 
+@pytest.mark.parametrize('rate', [0.03, 0.05, 0.12])
+def test_loan_cost_worth_principal_at_loan_rate(rate: float) -> None:
+    """Discounted at the loan rate, a fully counted loan is worth its principal at the vintage."""
+    life = CFG.default_loan_life
+    result = loan_cost(
+        capacity=CAPACITY,
+        capacity_cost=CAPACITY_COST,
+        loan_rate=rate,
+        loan_lifetime=life,
+        min_loan_payments=1,
+        p_0=VINTAGE,
+        p_e=VINTAGE + life,
+        discount_rate=rate,
+        vintage=VINTAGE,
+    )
+    assert result == pytest.approx(CAPACITY * CAPACITY_COST)
+
+
 @pytest.mark.parametrize('preceding_costed_years', [0, 2])
 def test_fixed_or_variable_cost(preceding_costed_years: int) -> None:
     """Annual cost is charged in ``p`` and each of the ``preceding_costed_years`` before it."""

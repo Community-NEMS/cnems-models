@@ -151,7 +151,7 @@ in reserve times $HW_h$, not energy delivered. Capacities and line limits are in
 | $N_L$                             | accounting.default_loan_life  | $\mathbb{I}^+$   | Loan term                                                                                    | years                      |
 | $n_{min}$                         | accounting.min_loan_payments  | $\mathbb{I}^+$   | Fewest loan payments counted when the horizon ends sooner                                    | payments                   |
 | $d$                               | accounting.discount_rate      | $\mathbb{R}^+$   | Discount rate                                                                                | fraction/yr                |
-| $y_0$                             | accounting.currency_base_year | $\mathbb{I}$     | Year costs are discounted to                                                                 | year                       |
+| $y_0$                             | min(year)                     | $\mathbb{I}$     | First model year; costs are discounted to its start                                          | year                       |
 | $LR_t$                            | learning_rate            | $\mathbb{R}^+_0$ | Learning curve exponent                                                                      | unitless                   |
 | $SCL_t$                           | supply_curve_learning    | $\mathbb{R}^+$   | Baseline capacity the learning curve is measured from. Must be strictly positive, since the curve divides by it and needs the base of the fractional power to stay positive | MW                         |
 | $RPSMIN_{g,k,y}$                  | rps_min_share            | $[0, 1]$         | Minimum share of the region key's annual load that group $g$ must generate under a Build To Minima requirement | fraction                   |
@@ -236,7 +236,8 @@ Capacity expansion cost, (4a) when `expansion_learning_type` is `nonlinear` and 
 
 Builds are financed by a loan. Each build's overnight cost $C$ is charged as its discounted loan cost
 $DLC_y(C)$: the sum of the level payments on a loan of $C$ starting in the year $v_y$, counted through the last
-model year $y_e$ (but at least $n_{min}$, and at most the loan term), each discounted to $y_0$. A build in
+model year $y_e$ (but at least $n_{min}$, and at most the loan term), each discounted to the start of the
+first model year $y_0$. A build in
 representative year $y$ serves every calendar year $y$ stands for, so its loan starts in the first of them,
 $v_y = y - WY_y + 1$; without year aggregation $WY_y = 1$ and $v_y = y$:
 
@@ -251,8 +252,10 @@ $$
 
 $CRF$ turns the overnight cost into the annual loan payment and $PVA$ values $n_y$ end-of-year payments
 at the start of year $v_y$. $DLC$ is `loan_cost` in `src/cnems/common/accounting/cost_calculators.py`; its
-inputs come from `CommonConfig.accounting` (`[common.accounting]`, defaulting to
-`DEFAULT_ACCOUNTING_CONFIG`). Payments past $y_e$ are not counted unless $n_{min}$ requires them. Only
+rates and loan terms come from `CommonConfig.accounting` (`[common.accounting]`, defaulting to
+`DEFAULT_ACCOUNTING_CONFIG`); `accounting.currency_base_year` is not used for discounting. With year
+aggregation, a block that starts before $y_0$ has $v_y < y_0$, so its payments before $y_0$ are
+compounded forward to it. Payments past $y_e$ are not counted unless $n_{min}$ requires them. Only
 the expansion cost is discounted for now; the other terms of (1) are not.
 
 !!! warning "Gaps between summary years without aggregation"

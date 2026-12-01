@@ -86,12 +86,13 @@ def _build(
     return ElectricitySequencer().build_model(common_config, elec_config)
 
 
-def _hand_dlc(accounting: AccountingConfig, overnight: float, vintage: int, payments: int) -> float:
+def _hand_dlc(
+    accounting: AccountingConfig, overnight: float, vintage: int, payments: int, p_0: int
+) -> float:
     """
     Loan payments on ``overnight`` from ``vintage``, discounted one at a time.
 
-    Payments are level, made at the end of each year, and discounted to the start of
-    ``currency_base_year``.
+    Payments are level, made at the end of each year, and discounted to the start of ``p_0``.
 
     Parameters
     ----------
@@ -103,6 +104,8 @@ def _hand_dlc(accounting: AccountingConfig, overnight: float, vintage: int, paym
         Year the loan begins.
     payments : int
         Number of payments counted.
+    p_0 : int
+        Year discounted to: the model's first year.
 
     Returns
     -------
@@ -111,7 +114,7 @@ def _hand_dlc(accounting: AccountingConfig, overnight: float, vintage: int, paym
     """
     r, n, d = accounting.loan_rate, accounting.default_loan_life, accounting.discount_rate
     payment = overnight * r / (1 - (1 + r) ** -n)
-    first = vintage - accounting.currency_base_year + 1
+    first = vintage - p_0 + 1
     return sum(payment * (1 + d) ** -(first + k) for k in range(payments))
 
 
@@ -147,16 +150,19 @@ def test_expansion_cost_is_discounted_loan_cost(
     for key, var in model.capacity_builds.items():
         var.set_value(BUILDS.get(key, 0.0))
 
+    assert min(model.year) == 2030, 'costs are discounted to the first model year'
     expected = sum(
-        _hand_dlc(accounting, mw * CAPITAL_COST, vintage=key[3], payments=payments[key[3]])
+        _hand_dlc(
+            accounting,
+            mw * CAPITAL_COST,
+            vintage=key[3],
+            payments=payments[key[3]],
+            p_0=min(model.year),
+        )
         for key, mw in BUILDS.items()
     )
-    overnight = sum(mw * CAPITAL_COST for mw in BUILDS.values())
 
     assert value(model.capacity_expansion_cost) == pytest.approx(expected)
-    # Not a general property: a fully counted 5% loan discounted at 3% costs more than overnight.
-    # Here the 2030+ builds are discounted back to 2025, which keeps each case below it.
-    assert value(model.capacity_expansion_cost) < overnight
 
 
 @pytest.mark.parametrize(
@@ -203,9 +209,12 @@ def test_aggregated_build_financed_from_block_start(
         var.set_value(builds[key])
 
     overnight = sum(builds.values()) * CAPITAL_COST
-    expected = _hand_dlc(accounting, overnight, vintage=2030, payments=payments)
+    # the only model year is 2031, so costs are discounted to its start
+    expected = _hand_dlc(accounting, overnight, vintage=2030, payments=payments, p_0=2031)
     # guard: financing from the representative year instead would cost a different amount
-    from_rep_year = _hand_dlc(accounting, overnight, vintage=2031, payments=rep_year_payments)
+    from_rep_year = _hand_dlc(
+        accounting, overnight, vintage=2031, payments=rep_year_payments, p_0=2031
+    )
     assert expected != pytest.approx(from_rep_year)
 
     assert value(model.capacity_expansion_cost) == pytest.approx(expected)

@@ -112,7 +112,7 @@ def _dlc(model: PowerModel, vintage: int) -> float:
             loan_rate=acct.loan_rate,
             loan_lifetime=acct.default_loan_life,
             min_loan_payments=acct.min_loan_payments,
-            p_0=acct.currency_base_year,
+            p_0=min(model.year),
             p_e=max(model.year),
             discount_rate=acct.discount_rate,
             vintage=vintage,

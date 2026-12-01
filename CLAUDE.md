@@ -31,7 +31,8 @@ a TOML with `[common]` and `[elec_config]` sections via `CommonConfig.from_toml(
 modes/configuration options. Accounting settings (loan/discount rates, currency base year, loan
 terms) live on `CommonConfig.accounting`, an `AccountingConfig`
 (`src/cnems/common/accounting/accounting_config.py`) read from an optional `[common.accounting]`
-table and defaulting to `DEFAULT_ACCOUNTING_CONFIG`. See `run_configs/*.toml` and `tests/electric/basic_elec_config.toml` for
+table and defaulting to `DEFAULT_ACCOUNTING_CONFIG`. Costs are discounted to the start of the model's
+first year (`min(year)`), not to `currency_base_year`, which is reserved for later use. See `run_configs/*.toml` and `tests/electric/basic_elec_config.toml` for
 working examples.
 
 ## Commands

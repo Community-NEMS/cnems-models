@@ -25,7 +25,7 @@ from cnems.common.accounting.cost_calculators import (
 
 CAPACITY = 10.0
 CAPACITY_COST = 1000.0
-P_0 = CFG.currency_base_year
+P_0 = 2025  # year discounted to; the models use their first year
 VINTAGE = P_0 + 5
 
 

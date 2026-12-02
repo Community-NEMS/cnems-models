@@ -119,3 +119,18 @@ def test_save_configs_surfaces_validation_error(config_pair, tmp_path):
     # confirm this really is the underlying pydantic failure, for sanity
     with pytest.raises(ValidationError):
         CommonConfig(**common_raw)
+
+
+def test_save_keeps_carried_accounting(config_pair, tmp_path):
+    """Accounting settings added to the raw values (as app.py does) survive save and reload."""
+    common_config, elec_config = config_pair
+    input_ids, input_values = _to_ids_and_values(common_config, elec_config)
+    common_raw, elec_raw = parse_form_values(input_ids, input_values)
+    accounting = common_config.accounting.model_dump(mode='json') | {'discount_rate': 0.05}
+    common_raw['accounting'] = accounting
+
+    target = tmp_path / 'last_app_config.json'
+    save_configs(common_raw, elec_raw, path=target)
+
+    reloaded_common, _ = parse_config_file(target)
+    assert reloaded_common.accounting.model_dump(mode='json') == accounting

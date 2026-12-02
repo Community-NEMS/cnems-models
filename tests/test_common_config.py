@@ -227,12 +227,21 @@ def test_accounting_overrides_defaults(config_kwargs):
         pytest.param({'loan_rate': 5}, id='percent_loan_rate'),
         pytest.param({'min_loan_payments': 0}, id='zero_min_payments'),
         pytest.param({'discount_rate': None}, id='missing_value'),
+        pytest.param({'discount_rate': -0.01}, id='negative_discount_rate'),
+        pytest.param({'loan_rate': -0.01}, id='negative_loan_rate'),
     ],
 )
 def test_accounting_invalid_values_raise(config_kwargs, override):
     """Nested ``AccountingConfig`` validation runs when ``CommonConfig`` is built."""
     with pytest.raises(ValidationError):
         CommonConfig(**config_kwargs, accounting={**CUSTOM_ACCOUNTING, **override})
+
+
+@pytest.mark.parametrize('rate_field', ['discount_rate', 'loan_rate'])
+def test_accounting_zero_rate_allowed(config_kwargs, rate_field):
+    """A zero rate is valid:  undiscounted costs, or interest-free loans."""
+    config = CommonConfig(**config_kwargs, accounting={**CUSTOM_ACCOUNTING, rate_field: 0.0})
+    assert getattr(config.accounting, rate_field) == 0.0
 
 
 def test_accounting_partial_table_raises(config_kwargs):

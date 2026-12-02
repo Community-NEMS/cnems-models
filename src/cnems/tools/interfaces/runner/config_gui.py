@@ -140,8 +140,8 @@ def _build_field_input(section: str, name: str, annotation: Any, current: Any) -
 def _build_section_rows(section: str, model_cls: type, instance: Any) -> list[Component]:
     """Build one labeled form row per field of `model_cls`, populated from `instance`.
 
-    Nested-model fields (e.g. `CommonConfig.accounting`) have no flat input and are left out,
-    so they take their defaults when the form is saved.
+    Nested-model fields (e.g. `CommonConfig.accounting`) have no flat input and are left out;
+    app.py carries the loaded accounting settings into the save instead.
     """
     rows: list[Component] = []
     for name, field in model_cls.model_fields.items():

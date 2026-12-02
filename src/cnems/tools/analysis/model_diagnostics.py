@@ -143,10 +143,12 @@ def load_inspector(em: PowerModel, region: str):
 
 
 def cost_per_kwh(em: PowerModel) -> float:
-    """Report the grand average cost per kWh from a solved model.
+    """Report the levelized cost per kWh from a solved model.
 
-    Load is weighted by ``weight_day`` and ``weight_year`` exactly as the objective weights
-    dispatch, so the ratio compares like with like.
+    The objective is a present value, so load is weighted by ``weight_day``, ``weight_year``
+    and ``discount_factor_year``, as the objective weights dispatch.  The result is PV of cost
+    over PV of energy: a discount-weighted average of the years' unit costs, not the
+    undiscounted grand average (the two differ unless unit cost is flat across years).
 
     Parameters
     ----------
@@ -156,18 +158,21 @@ def cost_per_kwh(em: PowerModel) -> float:
     Returns
     -------
     float
-        Total objective cost divided by total weighted load, in $/kWh.
+        Total objective cost divided by total discounted, weighted load, in $/kWh.
     """
     total_cost = value(em.total_cost)
-    total_load_mwh = value(
+    discounted_load_mwh = value(
         sum(
-            em.elec_load[r, y, hr] * em.weight_day[em.map_hour_day[hr]] * em.weight_year[y]
+            em.elec_load[r, y, hr]
+            * em.weight_day[em.map_hour_day[hr]]
+            * em.weight_year[y]
+            * em.discount_factor_year[y]
             for (r, y, hr) in em.elec_load
         )
     )
-    cost = total_cost / (total_load_mwh * 1000.0)
+    cost = total_cost / (discounted_load_mwh * 1000.0)
 
-    print(f'total cost: $M {total_cost / 1e6:,.2f}')
-    print(f'total load: {total_load_mwh / 1e6:,.2f} TWh')
-    print(f'cost per kWh: $ {cost:,.4f}')
+    print(f'total cost (PV): $M {total_cost / 1e6:,.2f}')
+    print(f'total load (discounted): {discounted_load_mwh / 1e6:,.2f} TWh')
+    print(f'levelized cost per kWh: $ {cost:,.4f}')
     return cost

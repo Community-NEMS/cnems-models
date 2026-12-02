@@ -165,7 +165,8 @@ def loan_cost(
     p_0 : int
         Year costs are discounted to.
     p_e : int
-        Last year of the planning horizon; payments past it are excluded.
+        Last year of the planning horizon; payments past it are excluded unless
+        ``min_loan_payments`` requires them.
     discount_rate : float | None
         Discount rate; falsy gives an undiscounted result.
     vintage : int
@@ -184,9 +185,7 @@ def loan_cost(
         # pyrefly: ignore[unsupported-operation]  - pyomo Var/Expression arithmetic is untyped
         capacity
         * capacity_cost  # lump investment cost is capacity times cost_invest
-        * pv_to_annuity(
-            rate=loan_rate, periods=loan_lifetime
-        )  # calculate loan annuities for investment cost, if used
+        * pv_to_annuity(rate=loan_rate, periods=loan_lifetime)
     )
 
     # determine number of loan payments to make based on end condition
@@ -202,13 +201,6 @@ def loan_cost(
 
         # PV of the counted payments at the start of the vintage year
         pv_at_vintage = annuity_payment * annuity_to_pv(rate=discount_rate, periods=periods)
-
-        # * pv_to_annuity(
-        #     discount_rate, tech_lifetime
-        # )  # reamortised over lifetime of process using GDR
-        # * annuity_to_pv(
-        #     discount_rate, min(tech_lifetime, p_e - vintage)
-        # )  # PV of all reamortised costs (within planning horizon)
 
         # discount from the start of the vintage year to the start of p_0
         present_value = pv_at_vintage * fv_to_pv(discount_rate, vintage - p_0)

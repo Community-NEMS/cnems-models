@@ -17,8 +17,7 @@ temporal_resolution = "default"
 # Temporal resolution (annual)
 # list format, cannot be less than or greater than input data
 aggregate_start_year = 2023 # first year represented and the discount base year; required (before the first summary year) iff summary_years are not sequential
-summary_years = [2025, 2030, 2035, 2040, 2045, 2050] # evaluation years; gaps between them are aggregated onto the later year
-
+summary_years = [2025, 2030, 2035, 2040, 2045, 2050] # evaluation years
 
 [natural_gas]
 

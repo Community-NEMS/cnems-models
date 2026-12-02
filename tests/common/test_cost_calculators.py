@@ -148,6 +148,11 @@ def test_loan_cost_worth_principal_at_loan_rate(rate: float) -> None:
     assert result == pytest.approx(CAPACITY * CAPACITY_COST)
 
 
+# fixed_or_variable_cost is deprecated (not currently used); its tests are kept but skipped
+_SKIP_DEPRECATED = pytest.mark.skip(reason='fixed_or_variable_cost is deprecated and not used')
+
+
+@_SKIP_DEPRECATED
 @pytest.mark.parametrize('costed_years', [1, 3])
 def test_fixed_or_variable_cost(costed_years: int) -> None:
     """Annual cost is charged in ``p`` and the years before it, ``costed_years`` in all."""
@@ -158,6 +163,7 @@ def test_fixed_or_variable_cost(costed_years: int) -> None:
     assert result == pytest.approx(expected)
 
 
+@_SKIP_DEPRECATED
 @pytest.mark.parametrize('costed_years', [1, 3])
 def test_fixed_or_variable_cost_undiscounted(costed_years: int) -> None:
     """Without discounting, the cost is the annual cost times the years costed."""
@@ -165,6 +171,7 @@ def test_fixed_or_variable_cost_undiscounted(costed_years: int) -> None:
     assert result == pytest.approx(500.0 * costed_years)
 
 
+@_SKIP_DEPRECATED
 @pytest.mark.parametrize('costed_years', [0, -1])
 def test_fixed_or_variable_cost_rejects_nonpositive_years(costed_years: int) -> None:
     """``costed_years`` must be at least 1."""

@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from pyomo.core import Expression, Var
 
 from logging import getLogger
+from warnings import deprecated
 
 logger = getLogger(name=__name__)
 
@@ -215,6 +216,9 @@ def loan_cost(
     return present_value
 
 
+# DEPRECATED:  not currently used.  The models discount recurring costs with `discount_factor`
+# applied beside the year weight; this is kept only for reference and its (skipped) tests.
+@deprecated('fixed_or_variable_cost is not currently used; recurring costs use discount_factor')
 def fixed_or_variable_cost(
     annual_cap_or_flow: float | Var,
     cost_factor: float | Expression,
@@ -225,6 +229,9 @@ def fixed_or_variable_cost(
 ) -> float | Expression:
     """
     Cost of an annual fixed or variable charge, incurred in each of the years ``p`` stands for.
+
+    .. deprecated::
+        Not currently used.  The models apply ``discount_factor`` beside the year weight instead.
 
     Note:  When years are aggregated in CNEMS, a representative year ``p`` stands for itself and
            the years since the previous one (the trail year drives the boat), so the costed years

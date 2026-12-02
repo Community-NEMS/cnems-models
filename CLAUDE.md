@@ -31,8 +31,9 @@ a TOML with `[common]` and `[elec_config]` sections via `CommonConfig.from_toml(
 modes/configuration options. Accounting settings (loan/discount rates, currency base year, loan
 terms) live on `CommonConfig.accounting`, an `AccountingConfig`
 (`src/cnems/common/accounting/accounting_config.py`) read from an optional `[common.accounting]`
-table and defaulting to `DEFAULT_ACCOUNTING_CONFIG`. Costs are discounted to the start of the model's
-first year (`min(year)`), not to `currency_base_year`, which is reserved for later use. See `run_configs/*.toml` and `tests/electric/basic_elec_config.toml` for
+table and defaulting to `DEFAULT_ACCOUNTING_CONFIG`. Costs are discounted to the start of the first
+calendar year represented (`CommonConfig.discount_base_year`: `aggregate_start_year` when years are
+aggregated, else the first summary year), not to `currency_base_year`, which is reserved for later use. See `run_configs/*.toml` and `tests/electric/basic_elec_config.toml` for
 working examples.
 
 ## Commands
@@ -192,8 +193,10 @@ vice versa, so the two stay in agreement.
 Representative days/hours (not full 8760h) drive the model's time dimension, configurable via
 `temporal_resolution` in `CommonConfig` (`"default"`, `"d6h12"`, `"d4h24"`, or custom crosswalks — see
 `src/cnems/integrator/old_README.md` for the temporal mapping crosswalk format). Regions are filtered via
-`ElecConfig.region_filter`. Year aggregation (`aggregate_years`/`aggregate_start_year` in `CommonConfig`)
-lets a run represent multiple actual years with one solved representative year, weighted accordingly.
+`ElecConfig.region_filter`. Year aggregation lets a run represent multiple actual years with one solved representative year,
+weighted accordingly. `CommonConfig.aggregate_years` is a property, true when `summary_years` are
+not sequential (an `aggregate_start_year` is then required) or when an `aggregate_start_year` is
+supplied (it must precede the first summary year, opening a first block of at least two years).
 
 ### Tests
 

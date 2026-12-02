@@ -626,7 +626,6 @@ def mini_configs(
         output_path=root / 'output',
         scenario_name='mini_model',
         temporal_resolution='mini',
-        aggregate_years=aggregate_start_year is not None,
         aggregate_start_year=aggregate_start_year,
         summary_years=years,
     )

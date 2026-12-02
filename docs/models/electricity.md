@@ -152,7 +152,7 @@ in reserve times $HW_h$, not energy delivered. Capacities and line limits are in
 | $N_L$                             | accounting.default_loan_life  | $\mathbb{I}^+$   | Loan term                                                                                    | years                      |
 | $n_{min}$                         | accounting.min_loan_payments  | $\mathbb{I}^+$   | Fewest loan payments counted when the horizon ends sooner                                    | payments                   |
 | $d$                               | accounting.discount_rate      | $\mathbb{R}^+$   | Discount rate                                                                                | fraction/yr                |
-| $y_0$                             | min(year)                     | $\mathbb{I}$     | First model year; costs are discounted to its start                                          | year                       |
+| $y_0$                             | discount_base_year            | $\mathbb{I}$     | First calendar year represented (`aggregate_start_year`, or the first summary year); costs are discounted to its start | year                       |
 | $LR_t$                            | learning_rate            | $\mathbb{R}^+_0$ | Learning curve exponent                                                                      | unitless                   |
 | $SCL_t$                           | supply_curve_learning    | $\mathbb{R}^+$   | Baseline capacity the learning curve is measured from. Must be strictly positive, since the curve divides by it and needs the base of the fractional power to stay positive | MW                         |
 | $RPSMIN_{g,k,y}$                  | rps_min_share            | $[0, 1]$         | Minimum share of the region key's annual load that group $g$ must generate under a Build To Minima requirement | fraction                   |
@@ -238,7 +238,7 @@ Capacity expansion cost, (4a) when `expansion_learning_type` is `nonlinear` and 
 Builds are financed by a loan. Each build's overnight cost $C$ is charged as its discounted loan cost
 $DLC_y(C)$: the sum of the level payments on a loan of $C$ starting in the year $v_y$, counted through the last
 model year $y_e$ (but at least $n_{min}$, and at most the loan term), each discounted to the start of the
-first model year $y_0$. A build in
+first calendar year represented, $y_0$. A build in
 representative year $y$ serves every calendar year $y$ stands for, so its loan starts in the first of them,
 $v_y = y - WY_y + 1$; without year aggregation $WY_y = 1$ and $v_y = y$:
 
@@ -254,20 +254,11 @@ $$
 $CRF$ turns the overnight cost into the annual loan payment and $PVA$ values $n_y$ end-of-year payments
 at the start of year $v_y$. $DLC$ is `loan_cost` in `src/cnems/common/accounting/cost_calculators.py`; its
 rates and loan terms come from `CommonConfig.accounting` (`[common.accounting]`, defaulting to
-`DEFAULT_ACCOUNTING_CONFIG`); `accounting.currency_base_year` is not used for discounting. With year
-aggregation, a block that starts before $y_0$ has $v_y < y_0$, so its payments before $y_0$ are
-compounded forward to it. Payments past $y_e$ are not counted unless $n_{min}$ requires them. The recurring terms of (1)
-are discounted to the same base through $DF_y$ (eq. DF).
-
-!!! warning "Gaps between summary years without aggregation"
-
-    $n_y$ counts every calendar year from $v_y$ through $y_e$, so it assumes the model represents
-    all of them. That holds with year aggregation on. With `aggregate_years = false` and gaps between
-    the summary years, the gap years are not represented and none of their operating costs are
-    counted, but the loan payments falling in them still are. With summary years 2025 and 2030, a
-    2025 build is charged 6 payments (2025–2030) against 2 represented years of operation. Capital
-    costs in such runs are approximate, overstated relative to the operating costs; turn on year
-    aggregation when that balance matters.
+`DEFAULT_ACCOUNTING_CONFIG`); `accounting.currency_base_year` is not used for discounting. Since $y_0$
+is the first year represented, $v_y \ge y_0$ for every build. Payments past $y_e$ are not counted
+unless $n_{min}$ requires them. Every calendar year from $v_y$ through $y_e$ is represented (gaps
+between summary years are always aggregated), so the counted payments line up with the years the
+model operates. The recurring terms of (1) are discounted to the same base through $DF_y$ (eq. DF).
 
 $$
 \begin{aligned}
@@ -353,8 +344,9 @@ $$
 
 Discount factor. The recurring terms (2), (3) and (5)–(8) carry $DF_y$ beside $WY_y$: the mean, over
 the calendar years $j$ that representative year $y$ stands for ($y - WY_y + 1$ through $y$), of
-each year's discount to the start of the first model year $y_0$, with costs incurred at the end of
-each year as in (4). $WY_y \times DF_y$ is the present value of one unit per year over the block.
+each year's discount to the start of $y_0$, the first calendar year represented, with costs incurred
+at the end of each year as in (4). Every $j \ge y_0$, so $DF_y \le 1/(1+d)$. $WY_y \times DF_y$ is
+the present value of one unit per year over the block.
 $DF_y$ is `discount_factor` in `src/cnems/common/accounting/cost_calculators.py`, with
 $d$ = `accounting.discount_rate`:
 
@@ -943,17 +935,31 @@ requirements, and the `rps_feasibility` pre-solve report.
 
 The model solves only the years listed in `summary_years`. Year aggregation lets each of those
 solved years stand in for a *block* of calendar years, so that a run with a handful of solved years
-still accounts for costs over the full horizon. It is controlled by three fields in the `[common]`
-section of the run configuration (`CommonConfig`):
+still accounts for costs over the full horizon. It is set by two fields in the `[common]` section of
+the run configuration (`CommonConfig`):
 
 | Field                  | Type          | Role                                                                                    |
 |:-----------------------|:--------------|:----------------------------------------------------------------------------------------|
-| `summary_years`        | `list[int]`   | The representative (solved) years. These are the only members of the model's year set. |
-| `aggregate_years`      | `bool`        | Turns aggregation on. When `false`, each summary year represents only itself.          |
-| `aggregate_start_year` | `int`         | The first calendar year covered by aggregation. The key must be present even when `aggregate_years = false`, where it is ignored. |
+| `summary_years`        | `list[int]`   | The representative (solved) years, ascending. These are the only members of the model's year set. |
+| `aggregate_start_year` | `int`, optional | The first calendar year represented, which opens the first block. Also the discount base year $y_0$. |
 
-When `aggregate_years = true`, `CommonConfig` rejects an `aggregate_start_year` later than the earliest summary
-year.
+Aggregation is on in either of two cases:
+
+1. **The summary years are not sequential** (e.g. `[2025, 2030]`). The years between them are
+   aggregated onto the next summary year, and `aggregate_start_year` is **required** to open the
+   first block.
+2. **`aggregate_start_year` is supplied.** It must precede the first summary year, so the first
+   block runs from the start year through the first summary year and is at least two years long.
+
+Otherwise the summary years are sequential with no start year (e.g. `[2030, 2031, 2032]`), and
+each represents only itself.
+
+`CommonConfig` logs an error and raises `ValueError` if the summary years are not sequential and no
+start year is given, or if a start year is on or after the first summary year.
+
+The discount base year $y_0$ (`discount_base_year`) is the first calendar year represented:
+`aggregate_start_year` when years are aggregated, otherwise the first summary year. No represented
+year precedes it.
 
 #### Year mapping and weights
 
@@ -974,9 +980,8 @@ For example, with `aggregate_start_year = 2023` and `summary_years = [2025, 2030
 | 2035                | 2031 – 2035               |        5        |
 
 Years before `aggregate_start_year` and after the last summary year are not represented at all.
-With `aggregate_years = false`, `year_map` is the identity on `summary_years` and every weight is 1.
-If the summary years then have gaps, the years between them are not represented, but loans still
-count payments in them, so capital costs are approximate (see the note under eq. 4).
+Without aggregation the summary years are sequential, `year_map` is the identity on them, and every
+weight is 1. Either way, every calendar year from $y_0$ through the last summary year is represented.
 
 #### What is aggregated
 
@@ -1039,8 +1044,9 @@ representative year is charged for every calendar year it stands in for:
 - operating reserve cost ($C_{op}$, eq. 8)
 
 Each of these also carries the discount factor $DF_y$ (eq. DF), which discounts every calendar year
-of the block on its own: with $y_0$ = 2025 and a 3% discount rate, the 2030 block 2026–2030 has
-$DF_{2030}$ = 0.889, the mean of $1.03^{-2}$ through $1.03^{-6}$.
+of the block on its own. In the example above $y_0$ = 2023, so at a 3% discount rate the 2025 block
+(2023–2025) has $DF_{2025}$ = 0.943, the mean of $1.03^{-1}$ through $1.03^{-3}$, and the 2030 block
+(2026–2030) has $DF_{2030}$ = 0.838, the mean of $1.03^{-4}$ through $1.03^{-8}$.
 
 The capacity expansion cost ($C_{exp}$, eq. 4a/4b) is **not** weighted: a build is a one-time
 cost, financed once. Its timing does follow the block, though: a build in representative year $y$

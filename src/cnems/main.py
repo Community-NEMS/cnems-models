@@ -86,10 +86,12 @@ def main(config_path: Path, debug: bool = False) -> None:
             logger.info(
                 f'Years: {common_config.summary_years}'
                 + (
-                    f' aggregated with start year {common_config.aggregate_start_year}'
+                    f' aggregated (not sequential) from start year '
+                    f'{common_config.aggregate_start_year}'
                     if common_config.aggregate_years
                     else ''
                 )
+                + f'; costs discounted to {common_config.discount_base_year}'
             )
             if common_config.mode is RunMode.STANDALONE:
                 _run_standalone(common_config, remainder)

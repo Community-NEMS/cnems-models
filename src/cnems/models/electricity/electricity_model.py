@@ -450,16 +450,18 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
 
         self.weight_year = pyo.Param(self.year, initialize=all_frames['weight_year'])
 
-        # all costs are discounted to the start of the first model year.  The recurring
-        # (year-weighted) terms carry the block's mean discount factor beside its weight.
+        # all costs are discounted to the start of the first calendar year represented (the
+        # aggregation start year, or the first summary year).  The recurring (year-weighted)
+        # terms carry the block's mean discount factor beside its weight.
         acct = common_config.accounting
-        first_year = min(self.year)
+        self.discount_base_year = pyo.Param(initialize=model_sets.discount_base_year)
+        base_year = model_sets.discount_base_year
         self.discount_factor_year = pyo.Param(
             self.year,
             initialize={
                 y: discount_factor(
                     discount_rate=acct.discount_rate,
-                    p_0=first_year,
+                    p_0=base_year,
                     year=y,
                     year_weight=int(pyo.value(self.weight_year[y])),
                 )
@@ -882,7 +884,7 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
         # if capacity expansion is on
         if elec_config.capacity_expansion:
             # builds are financed by a loan; only its payments within the horizon are costed,
-            # discounted to the start of the first model year (see `loan_cost`)
+            # discounted to the start of `discount_base_year` (see `loan_cost`)
             last_year = max(self.year)
 
             def discounted_loan_cost(capacity: Any, unit_cost: Any, year: int) -> Any:
@@ -891,9 +893,7 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
                 A representative year stands for its block of calendar years (``weight_year``)
                 and its capacity serves the whole block, so the loan begins in the block's first
                 year.  Without aggregation the block is ``year`` alone.  Payments are counted in
-                every calendar year through the last model year, so with gaps between
-                non-aggregated summary years they include unrepresented years and the capital
-                cost is approximate (see the DLC note in ``docs/models/electricity.md``).
+                every calendar year through the last model year, all of which are represented.
 
                 Parameters
                 ----------
@@ -907,8 +907,8 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
                 Returns
                 -------
                 Any
-                    The loan payments within the horizon, discounted to the start of the first
-                    model year.
+                    The loan payments within the horizon, discounted to the start of
+                    ``discount_base_year``.
                 """
                 vintage = year - int(pyo.value(self.weight_year[year])) + 1  # block's first year
                 return loan_cost(
@@ -917,7 +917,7 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
                     loan_rate=acct.loan_rate,
                     loan_lifetime=acct.default_loan_life,
                     min_loan_payments=acct.min_loan_payments,
-                    p_0=first_year,
+                    p_0=base_year,
                     p_e=last_year,
                     discount_rate=acct.discount_rate,
                     vintage=vintage,

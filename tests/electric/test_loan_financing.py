@@ -105,7 +105,7 @@ def _hand_dlc(
     payments : int
         Number of payments counted.
     p_0 : int
-        Year discounted to: the model's first year.
+        Year discounted to: the model's ``discount_base_year``.
 
     Returns
     -------
@@ -150,14 +150,14 @@ def test_expansion_cost_is_discounted_loan_cost(
     for key, var in model.capacity_builds.items():
         var.set_value(BUILDS.get(key, 0.0))
 
-    assert min(model.year) == 2030, 'costs are discounted to the first model year'
+    assert value(model.discount_base_year) == 2030, 'costs are discounted to the first year'
     expected = sum(
         _hand_dlc(
             accounting,
             mw * CAPITAL_COST,
             vintage=key[3],
             payments=payments[key[3]],
-            p_0=min(model.year),
+            p_0=int(value(model.discount_base_year)),
         )
         for key, mw in BUILDS.items()
     )
@@ -209,11 +209,12 @@ def test_aggregated_build_financed_from_block_start(
         var.set_value(builds[key])
 
     overnight = sum(builds.values()) * CAPITAL_COST
-    # the only model year is 2031, so costs are discounted to its start
-    expected = _hand_dlc(accounting, overnight, vintage=2030, payments=payments, p_0=2031)
+    # costs are discounted to the start of the aggregation start year, 2030
+    assert value(model.discount_base_year) == 2030
+    expected = _hand_dlc(accounting, overnight, vintage=2030, payments=payments, p_0=2030)
     # guard: financing from the representative year instead would cost a different amount
     from_rep_year = _hand_dlc(
-        accounting, overnight, vintage=2031, payments=rep_year_payments, p_0=2031
+        accounting, overnight, vintage=2031, payments=rep_year_payments, p_0=2030
     )
     assert expected != pytest.approx(from_rep_year)
 

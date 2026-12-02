@@ -10,8 +10,9 @@ Tests that the electricity model discounts its recurring costs:  each year-weigh
 carries ``discount_factor_year`` beside ``weight_year``.
 
 The factor is the mean, over the calendar years a representative year stands for, of each year's
-end-of-year discount to the start of the first model year.  Expected values are written out year
-by year at the default 3% discount rate.
+end-of-year discount to the start of the first calendar year represented
+(``discount_base_year``).  Expected values are written out year by year at the default 3% discount
+rate.
 """
 
 import pyomo.environ as pyo
@@ -27,11 +28,11 @@ D = DEFAULT_ACCOUNTING_CONFIG.discount_rate
     [
         # 2030 is the first model year:  2030 is discounted 1 year, 2031 two
         pytest.param({}, {2030: (1 + D) ** -1, 2031: (1 + D) ** -2}, id='no_aggregation'),
-        # 2031 stands for 2030-2031 and is the first (only) model year, so 2030 sits before the
-        # base and is compounded forward:  the mean of (1 + d)^0 and (1 + d)^-1
+        # 2031 stands for 2030-2031; the base is the aggregation start year, 2030, so 2030 is
+        # discounted 1 year and 2031 two:  the mean of (1 + d)^-1 and (1 + d)^-2
         pytest.param(
             {'summary_years': [2031], 'aggregate_start_year': 2030},
-            {2031: (1 + (1 + D) ** -1) / 2},
+            {2031: ((1 + D) ** -1 + (1 + D) ** -2) / 2},
             id='aggregated',
         ),
     ],

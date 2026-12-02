@@ -199,7 +199,7 @@ while regions 7, 8 and 9 together generate at least 20% of their combined load f
 
 !!! note "Year aggregation"
 
-    Requirements are resolved for the solved (representative) years. With `aggregate_years` on,
+    Requirements are resolved for the solved (representative) years. When years are aggregated,
     a requirement applies to a representative year when that year is at or after its
     `first_year`, even if some of the calendar years the representative year stands for are
     earlier. See [Year Aggregation](electricity.md#year-aggregation).

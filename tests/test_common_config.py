@@ -37,7 +37,6 @@ def config_kwargs(tmp_path):
         'output_path': tmp_path / 'output',
         'scenario_name': BASE_SCENARIO,
         'temporal_resolution': 'default',
-        'aggregate_years': False,
         'aggregate_start_year': None,
         'summary_years': [2025],
     }
@@ -123,43 +122,70 @@ def test_existing_scenario_dir_is_enumerated(config_kwargs, caplog, capsys, take
 
 
 @pytest.mark.parametrize(
-    'overrides',
+    ('overrides', 'aggregated', 'base_year'),
     [
-        {'aggregate_years': True, 'aggregate_start_year': 2020, 'summary_years': [2025, 2030]},
-        {'aggregate_years': True, 'aggregate_start_year': 2025, 'summary_years': [2030, 2025]},
-        # the start year is ignored when aggregation is off, even if it follows the summary years
-        {'aggregate_years': False, 'aggregate_start_year': 2030, 'summary_years': [2025]},
-        {'aggregate_years': False, 'aggregate_start_year': None, 'summary_years': [2025]},
+        # gaps between summary years are aggregated from the start year
+        ({'aggregate_start_year': 2023, 'summary_years': [2025, 2030]}, True, 2023),
+        # a start year before sequential summary years opens a leading block
+        ({'aggregate_start_year': 2030, 'summary_years': [2031]}, True, 2030),
+        ({'aggregate_start_year': 2024, 'summary_years': [2025, 2026]}, True, 2024),
+        # sequential summary years without a start year are not aggregated
+        ({'aggregate_start_year': None, 'summary_years': [2025]}, False, 2025),
+        ({'summary_years': [2025, 2026, 2027]}, False, 2025),
     ],
-    ids=['agg_start_before', 'agg_start_equal', 'no_agg_start_after', 'no_agg_no_start'],
+    ids=['gapped', 'single_with_start', 'sequential_with_start', 'single', 'sequential'],
 )
-def test_year_aggregation_settings_accepted(config_kwargs, overrides):
-    """Valid year-aggregation settings construct a config."""
+def test_year_aggregation_settings_accepted(
+    config_kwargs, overrides, aggregated: bool, base_year: int
+):
+    """Aggregation follows from the years; costs are discounted to the first year represented."""
     config = CommonConfig(**(config_kwargs | overrides))
     assert config.summary_years == overrides['summary_years']
+    assert config.aggregate_years is aggregated
+    assert config.discount_base_year == base_year
 
 
 @pytest.mark.parametrize(
     'overrides,match',
     [
-        (
-            {'aggregate_years': True, 'aggregate_start_year': None},
-            'aggregate_start_year must be set',
-        ),
-        (
-            {'aggregate_years': True, 'aggregate_start_year': 2026, 'summary_years': [2030, 2025]},
-            'must precede or be equal',
-        ),
-        ({'summary_years': []}, 'at least one year'),
-        (
-            {'aggregate_years': True, 'aggregate_start_year': 2020, 'summary_years': []},
-            'at least one year',
-        ),
+        ({'aggregate_start_year': None, 'summary_years': [2025, 2030]}, 'not sequential'),
+        ({'aggregate_start_year': 2025, 'summary_years': [2025, 2030]}, 'must precede'),
+        ({'aggregate_start_year': 2026, 'summary_years': [2025, 2030]}, 'must precede'),
+        ({'aggregate_start_year': 2025, 'summary_years': [2025]}, 'must precede'),
+        ({'aggregate_years': True}, 'no longer a setting'),
+        ({'aggregate_years': False}, 'no longer a setting'),
     ],
-    ids=['agg_no_start', 'agg_start_after', 'empty_summary', 'agg_empty_summary'],
+    ids=[
+        'gapped_no_start',
+        'start_equal',
+        'start_after',
+        'sequential_start_equal',
+        'agg_switch_true',
+        'agg_switch_false',
+    ],
 )
-def test_year_aggregation_settings_rejected(config_kwargs, overrides, match):
-    """Invalid year-aggregation settings raise a validation error naming the problem."""
+def test_year_aggregation_settings_rejected(config_kwargs, caplog, overrides, match):
+    """Invalid year-aggregation settings raise a validation error and log the problem."""
+    with (
+        caplog.at_level(logging.ERROR, logger='cnems.common.common_config'),
+        pytest.raises(ValidationError, match=match),
+    ):
+        CommonConfig(**(config_kwargs | overrides))
+    assert any(match in record.getMessage() for record in caplog.records)
+
+
+@pytest.mark.parametrize(
+    'summary_years,match',
+    [
+        ([], 'at least one year'),
+        ([2030, 2025], 'ascending without repeats'),
+        ([2025, 2025, 2030], 'ascending without repeats'),
+    ],
+    ids=['empty', 'unsorted', 'repeated'],
+)
+def test_summary_years_rejected(config_kwargs, summary_years, match):
+    """Summary years must be given, ascending, and without repeats."""
+    overrides = {'aggregate_start_year': 2020, 'summary_years': summary_years}
     with pytest.raises(ValidationError, match=match):
         CommonConfig(**(config_kwargs | overrides))
 
@@ -218,8 +244,10 @@ def test_accounting_partial_table_raises(config_kwargs):
 def test_accounting_from_toml(config_kwargs, tmp_path):
     """A ``[common.accounting]`` table is parsed by ``CommonConfig.from_toml``."""
     lines = ['[common]']
-    # TOML has no null, and aggregate_start_year has no default, so give it a year
-    for key, value in {**config_kwargs, 'aggregate_start_year': 2025}.items():
+    # TOML has no null; aggregate_start_year defaults to None, so leave it out
+    for key, value in config_kwargs.items():
+        if value is None:
+            continue
         if isinstance(value, bool):
             lines.append(f'{key} = {str(value).lower()}')
         elif isinstance(value, (int, list)):

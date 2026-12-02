@@ -163,26 +163,36 @@ _GATED_BY_SWITCH = {
 # 6421004656.28), reserve_spinning_with_expansion_no_learning -8.63% (7037725703.99 ->
 # 6430523040.22), nonlinear_learning_with_reserve -8.58% (7069235484.61 -> 6462924510.65).
 # Variable and constraint counts are unchanged.
+# Note: all seven expected total costs below were re-captured (2026-12-02) when year aggregation
+# became automatic.  `basic_elec_config.toml` has gapped summary years [2025, 2030] with
+# aggregate_start_year 2023, so every config now aggregates (2023-2025 -> 2025, 2026-2030 -> 2030,
+# weights 3 and 5) and discounts to the start of 2023, the aggregation start year.  Charging 8
+# calendar years in place of 2 raises each objective ~3.5-3.9x:  basic 7364675397.62 ->
+# 28395774515.62 (the former agg_years value, 30125077183.62, moved from a 2025 to a 2023 base:
+# x 1.03^-2), exchange 6387403748.31 -> 24689940680.98, expansion_no_learning 5845234494.30 ->
+# 22263782105.81, ramping 7429020979.51 -> 28590341893.25, reserve_with_expansion_no_learning
+# 6421004656.28 -> 22767340631.87, reserve_spinning_with_expansion_no_learning 6430523040.22 ->
+# 22804912336.39, nonlinear_learning_with_reserve 6462924510.65 -> 22798331290.68.  The agg_years
+# case was dropped, since it now matches basic.  Variable and constraint counts are unchanged.
 configs = [
-    ('basic', 7364675397.62, 17430, 19182),
-    ('exchange', 6387403748.31, 20886, 22830),
-    ('expansion_no_learning', 5845234494.30, 17604, 19308),
-    ('ramping', 7429020979.51, 32406, 41646),
-    ('reserve_with_expansion_no_learning', 6421004656.28, 18756, 22188),
+    ('basic', 28395774515.62, 17430, 19182),
+    ('exchange', 24689940680.98, 20886, 22830),
+    ('expansion_no_learning', 22263782105.81, 17604, 19308),
+    ('ramping', 28590341893.25, 32406, 41646),
+    ('reserve_with_expansion_no_learning', 22767340631.87, 18756, 22188),
     # no good starting value,
     # but got 20% reduction after reformulating to honor sparsity from the upper bound table
     (
         'reserve_spinning_with_expansion_no_learning',
-        6430523040.22,
+        22804912336.39,
         51588,
         56748,
     ),
-    ('agg_years', 30125077183.62, 17430, 19182),  # <-- no good starting value
     # Nonlinear learning is paired with the reserve margin deliberately.  Without it the optimum
     # builds nothing, the learning term multiplies zero, and the case would pin solver tolerance
     # noise rather than model behavior.  Counts match the reserve/expansion case above because
     # only the objective expression differs between learning modes.
-    ('nonlinear_learning_with_reserve', 6462924510.65, 18756, 22188),
+    ('nonlinear_learning_with_reserve', 22798331290.68, 18756, 22188),
 ]
 
 # Nonlinear learning solves through IPOPT, whose termination tolerance is much looser than the LP
@@ -201,7 +211,6 @@ _NONLINEAR_REL_TOL = 1e-4
         'Ramping Required',
         'Reserve with Expansion (no learning)',
         'Reserve (with spinning) with Expansion (no learning)',
-        'Agg Years',
         'Nonlinear Learning with Reserve',
     ],
 )
@@ -224,12 +233,7 @@ def test_basic_run(config_info, expected_total_cost, expected_nvariables, expect
     elec_config = ElecConfig(**remainder.pop('elec_config'))
 
     # make adjustments based on the config_info
-    if config_info == 'agg_years':
-        # re-validate rather than assign, so the year-aggregation validator runs
-        common_config = CommonConfig.model_validate(
-            common_config.model_dump() | {'aggregate_years': True}
-        )
-    elif config_info == 'ramping':
+    if config_info == 'ramping':
         elec_config.ramping_required = True
     elif config_info == 'reserve_with_expansion_no_learning':
         elec_config.capacity_expansion = True

@@ -12,6 +12,7 @@ import sys
 import tomllib
 from logging import getLogger
 from pathlib import Path
+from typing import Any
 
 from pydantic import (
     BaseModel,
@@ -46,8 +47,9 @@ class CommonConfig(BaseModel):
     output_path: Path
     scenario_name: str
     temporal_resolution: str
-    aggregate_years: bool
-    aggregate_start_year: int | None
+    # first calendar year represented when years are aggregated; aggregation is on exactly when
+    # this is given (see ``aggregate_years``).  Must precede the first summary year.
+    aggregate_start_year: int | None = None
     summary_years: list[int]
     strict_validation: bool = True
     # accounting settings from the ``[common.accounting]`` table; all fields or none.  Each config
@@ -58,26 +60,82 @@ class CommonConfig(BaseModel):
     # the claimed ``<output_path>/<scenario_name>[_<n>]`` folder; set by ``make_scenario_dir``
     _output_folder: Path | None = PrivateAttr(default=None)
 
+    @model_validator(mode='before')
+    @classmethod
+    def reject_aggregate_years(cls, data: Any) -> Any:
+        """Reject the retired ``aggregate_years`` switch; aggregation is now determined."""
+        if isinstance(data, dict) and 'aggregate_years' in data:
+            msg = (
+                'aggregate_years is no longer a setting:  years are aggregated when '
+                'summary_years are not sequential, from aggregate_start_year.  Remove '
+                'aggregate_years from the config.'
+            )
+            logger.error(msg)
+            raise ValueError(msg)
+        return data
+
     @field_validator('summary_years')
     @classmethod
     def check_summary_years(cls, summary_years: list[int]) -> list[int]:
-        """Require at least one summary year."""
+        """Require at least one summary year, in ascending order without repeats."""
         if not summary_years:
             raise ValueError('summary_years must contain at least one year')
+        if summary_years != sorted(set(summary_years)):
+            raise ValueError(
+                f'summary_years must be ascending without repeats, got {summary_years}'
+            )
         return summary_years
 
     @model_validator(mode='after')
     def check_year_aggregation(self) -> CommonConfig:
-        """Check the year-aggregation settings when ``aggregate_years`` is set."""
-        if not self.aggregate_years:
-            return self
-        if self.aggregate_start_year is None:
-            raise ValueError('aggregate_start_year must be set when aggregate_years is True')
-        if self.aggregate_start_year > min(self.summary_years):
-            raise ValueError(
-                'Aggregate start year must precede or be equal to the first summary_year'
+        """Check ``aggregate_start_year`` against ``summary_years``.
+
+        A given start year must precede the first summary year, since a start on or after it is
+        ambiguous.  Summary years with gaps need a start year, since they are aggregated.
+        """
+        first = self.summary_years[0]
+        if self.aggregate_start_year is not None and self.aggregate_start_year >= first:
+            msg = (
+                f'aggregate_start_year ({self.aggregate_start_year}) must precede the first '
+                f'summary year ({first})'
             )
+            logger.error(msg)
+            raise ValueError(msg)
+        gapped = self.summary_years[-1] - first + 1 != len(self.summary_years)
+        if gapped and self.aggregate_start_year is None:
+            msg = (
+                f'summary_years {self.summary_years} are not sequential, so years are '
+                'aggregated:  set aggregate_start_year (before the first summary year)'
+            )
+            logger.error(msg)
+            raise ValueError(msg)
         return self
+
+    @property
+    def aggregate_years(self) -> bool:
+        """Whether years are aggregated.
+
+        True when some calendar year from ``aggregate_start_year`` (or the first summary year)
+        through the last summary year is not a summary year.  Validation makes that exactly
+        when ``aggregate_start_year`` is given.
+        """
+        start = (
+            self.summary_years[0]
+            if self.aggregate_start_year is None
+            else self.aggregate_start_year
+        )
+        return self.summary_years[-1] - start + 1 != len(self.summary_years)
+
+    @property
+    def discount_base_year(self) -> int:
+        """First calendar year represented; costs are discounted to its start.
+
+        ``aggregate_start_year`` when years are aggregated, else the first summary year, so it
+        never follows any year the model represents.
+        """
+        if self.aggregate_years and self.aggregate_start_year is not None:
+            return self.aggregate_start_year
+        return self.summary_years[0]
 
     @model_validator(mode='after')
     def check_paths(self):

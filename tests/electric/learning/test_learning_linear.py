@@ -320,10 +320,14 @@ def test_linear_learning_prices_builds_on_the_curve(learning_config_set):
 
     # The expansion cost is a small part of the objective, so the objective's default tolerance
     # would miss a change of a few dollars in it.  It is pinned on its own, tighter.  Re-captured
-    # (2,525,039.44 -> 751,045.92) when builds were financed with the default accounting settings.
-    assert value(model.capacity_expansion_cost) == pytest.approx(751045.9220496115, rel=1e-9)
-    # fell by exactly the expansion cost's drop (9513531839.48 -> 9511757845.96): same builds
-    assert value(model.total_cost) == pytest.approx(9511757845.958292)
+    # (2,525,039.44 -> 751,045.92) when builds were financed with the default accounting settings,
+    # and again (751,045.92 -> 870,668.07, x 1.03^5) when the discount base moved from 2025 to the
+    # first model year, 2030.
+    assert value(model.capacity_expansion_cost) == pytest.approx(870668.0660408534, rel=1e-9)
+    # Re-captured 2026-12-02, same builds throughout:  the base move above raised it by the
+    # expansion cost's rise (9511757845.96 -> 9511877468.10), then discounting the recurring terms
+    # by discount_factor_year lowered it 12.2% (-> 8351300967.42).
+    assert value(model.total_cost) == pytest.approx(8351300967.41702)
 
 
 @pytest.mark.parametrize(

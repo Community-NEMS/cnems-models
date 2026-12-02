@@ -85,6 +85,46 @@ def fv_to_pv(rate: float, periods: float) -> float:
     return 1 / (1 + rate) ** periods
 
 
+def discount_factor(discount_rate: float | None, p_0: int, year: int, year_weight: int) -> float:
+    """
+    Average discount factor over the calendar years a representative year stands for.
+
+    Timing:  ``year`` stands for itself and the ``year_weight - 1`` years before it (the trail
+    year drives the boat).  Each of those years' costs is incurred at the end of that year and
+    discounted to the start of ``p_0``, the same convention as ``loan_cost``.  Multiplied by
+    ``year_weight``, the result is the present value of 1 per year over the block.
+
+    Parameters
+    ----------
+    discount_rate : float | None
+        Discount rate; falsy gives 1.0 (undiscounted).
+    p_0 : int
+        Year costs are discounted to.
+    year : int
+        Representative year, the last year of its block.
+    year_weight : int
+        Number of calendar years ``year`` stands for (``weight_year[year]``); 1 without
+        aggregation.
+
+    Returns
+    -------
+    float
+        The mean of ``(1 + discount_rate) ** -(j - p_0 + 1)`` over the block's years ``j``.
+    """
+    if year_weight < 1:
+        raise ValueError('year_weight must be >= 1')
+    if not discount_rate:
+        return 1.0
+    first_year = year - year_weight + 1
+    return (
+        # PV of 1 per year over the block, at the start of its first year
+        annuity_to_pv(discount_rate, year_weight)
+        # discounted from the start of the block's first year to the start of p_0
+        * fv_to_pv(discount_rate, first_year - p_0)
+        / year_weight
+    )
+
+
 # —————————————————————————————————————————————————————————————————— Accounting
 
 

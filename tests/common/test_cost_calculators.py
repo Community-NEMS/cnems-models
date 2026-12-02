@@ -17,6 +17,7 @@ import pytest
 from cnems.common.accounting.accounting_config import DEFAULT_ACCOUNTING_CONFIG as CFG
 from cnems.common.accounting.cost_calculators import (
     annuity_to_pv,
+    discount_factor,
     fixed_or_variable_cost,
     fv_to_pv,
     loan_cost,
@@ -169,3 +170,35 @@ def test_fixed_or_variable_cost_rejects_nonpositive_years(costed_years: int) -> 
     """``costed_years`` must be at least 1."""
     with pytest.raises(ValueError, match='costed_years'):
         fixed_or_variable_cost(5.0, 100.0, costed_years, CFG.discount_rate, P_0, VINTAGE)
+
+
+# —————————————————————————————————————————————————————————————————— Discount factor
+
+
+@pytest.mark.parametrize('year_weight', [1, 3, 5])
+@pytest.mark.parametrize('year', [P_0, VINTAGE])
+def test_discount_factor(year: int, year_weight: int) -> None:
+    """The factor is the mean of each block year's own end-of-year discount to ``P_0``."""
+    d = CFG.discount_rate
+    block = range(year - year_weight + 1, year + 1)
+    expected = sum((1 + d) ** -(j - P_0 + 1) for j in block) / year_weight
+    assert discount_factor(d, P_0, year, year_weight) == pytest.approx(expected)
+
+
+def test_discount_factor_single_year() -> None:
+    """With a weight of 1, ``year`` is discounted alone, from the end of ``year``."""
+    d = CFG.discount_rate
+    assert discount_factor(d, P_0, VINTAGE, 1) == pytest.approx((1 + d) ** -(VINTAGE - P_0 + 1))
+
+
+@pytest.mark.parametrize('rate', [None, 0.0])
+def test_discount_factor_undiscounted(rate: float | None) -> None:
+    """A falsy rate gives 1.0, whatever the block."""
+    assert discount_factor(rate, P_0, VINTAGE, 3) == 1.0
+
+
+@pytest.mark.parametrize('year_weight', [0, -1])
+def test_discount_factor_rejects_nonpositive_weight(year_weight: int) -> None:
+    """A block must hold at least one year."""
+    with pytest.raises(ValueError, match='year_weight'):
+        discount_factor(CFG.discount_rate, P_0, VINTAGE, year_weight)

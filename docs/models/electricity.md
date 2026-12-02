@@ -127,6 +127,7 @@ in reserve times $HW_h$, not energy delivered. Capacities and line limits are in
 | $HR_t$                            | heat_rate                | $\mathbb{R}^+$   | Gas burned per MWh generated, for each technology in $T^{gas}$ (`heat_rate.csv`). Used only to report gas burn to the natural gas model; not in the objective or any constraint | MMBtu/MWh                  |
 | $UMLPEN$                          | unmet_load_penalty       | $\mathbb{R}^+_0$ | Unmet load penalty, a constant (50,000)                                                      | USD/MWh                    |
 | $WY_y$                            | weight_year              | $\mathbb{I}$     | number of years represented by a representative year (weight)                                | years/representative years |
+| $DF_y$                            | discount_factor_year     | $\mathbb{R}^+$   | Mean discount factor over the calendar years $y$ stands for, to the start of $y_0$ (eq. DF)   | fraction                   |
 | $HW_h$                            | weight_hour              | $\mathbb{I}$     | Number of hours represented by a representative hour (weight)                                | hours/representative hour  |
 | $WD_d$                            | weight_day               | $\mathbb{I}$     | Number of days represented by a representative day (weight); $WD_h$ is short for $WD_{MHD_h}$, the weight of the day hour $h$ belongs to | days/representative day    |
 | $MHD_h$                           | map_hour_day             | $\mathbb{I}$     | map representative hour to representative day                                                | unitless                   |
@@ -203,7 +204,7 @@ Dispatch cost:
 
 $$
 \begin{aligned}
-C_{disp} = \sum_{y \in Y} WY_y \sum_{h \in H} WD_h \Big( &\sum_{(r,t,s) | (r,t,s,y) \in \Theta_{gsrc}}{(SPR_{r,t,s,y,MHS_h} + NGADJ_{r,t,s,y,MHS_h}) \times \mathbf{GEN}_{r,t,s,y,h}} \\
+C_{disp} = \sum_{y \in Y} WY_y \, DF_y \sum_{h \in H} WD_h \Big( &\sum_{(r,t,s) | (r,t,s,y) \in \Theta_{gsrc}}{(SPR_{r,t,s,y,MHS_h} + NGADJ_{r,t,s,y,MHS_h}) \times \mathbf{GEN}_{r,t,s,y,h}} \\
 &+ \sum_{(r,t,s) | (r,t,s,y) \in \Theta_{ssrc}}{\big( 0.5 \times SPR_{r,t,s,y,MHS_h} \times (\mathbf{STOR^{in}}_{r,t,s,y,h} + \mathbf{STOR^{out}}_{r,t,s,y,h})} \\
 &+ HW_h \times STORLC \times \mathbf{STOR^{level}}_{r,t,s,y,h} \big) \Big)
 \end{aligned} \tag{2}
@@ -227,7 +228,7 @@ Unmet load cost:
 
 $$
 \begin{aligned}
-C_{unload} = \sum_{{r,y,h} \in \Theta_{um}}{ WD_h \times WY_y \times UMLPEN \times \mathbf{UNLOAD}_{r,y,h}}
+C_{unload} = \sum_{{r,y,h} \in \Theta_{um}}{ WD_h \times WY_y \times DF_y \times UMLPEN \times \mathbf{UNLOAD}_{r,y,h}}
 \end{aligned} \tag{3}
 $$
 
@@ -255,8 +256,8 @@ at the start of year $v_y$. $DLC$ is `loan_cost` in `src/cnems/common/accounting
 rates and loan terms come from `CommonConfig.accounting` (`[common.accounting]`, defaulting to
 `DEFAULT_ACCOUNTING_CONFIG`); `accounting.currency_base_year` is not used for discounting. With year
 aggregation, a block that starts before $y_0$ has $v_y < y_0$, so its payments before $y_0$ are
-compounded forward to it. Payments past $y_e$ are not counted unless $n_{min}$ requires them. Only
-the expansion cost is discounted for now; the other terms of (1) are not.
+compounded forward to it. Payments past $y_e$ are not counted unless $n_{min}$ requires them. The recurring terms of (1)
+are discounted to the same base through $DF_y$ (eq. DF).
 
 !!! warning "Gaps between summary years without aggregation"
 
@@ -321,7 +322,7 @@ Fixed O\&M cost:
 
 $$
 \begin{aligned}
-C_{fom} = \sum_{{r,t,s,y} \in \Theta_{SC}}{ WY_y \times FOMC_{r,t,s} \times \mathbf{CAP^{tot}}_{r,t,s,y}}
+C_{fom} = \sum_{{r,t,s,y} \in \Theta_{SC}}{ WY_y \times DF_y \times FOMC_{r,t,s} \times \mathbf{CAP^{tot}}_{r,t,s,y}}
 \end{aligned} \tag{5}
 $$
 
@@ -329,8 +330,8 @@ Interregional trade cost:
 
 $$
 \begin{aligned}
-C_{tra} = &\sum_{{r,r1,y,h} \in \Theta_{tra}}{ WD_h \times WY_y \times TRAC_{r,r1,y} \times \mathbf{TRA}_{r,r1,y,h}} \\
-&+ \sum_{{r,r^{int},c,y,h} \in \Theta_{tracan}}{WD_h \times WY_y \times TRACC_{r,r^{int},c,y} \times \mathbf{TRA^{int}}_{r,r^{int},c,y,h}}
+C_{tra} = &\sum_{{r,r1,y,h} \in \Theta_{tra}}{ WD_h \times WY_y \times DF_y \times TRAC_{r,r1,y} \times \mathbf{TRA}_{r,r1,y,h}} \\
+&+ \sum_{{r,r^{int},c,y,h} \in \Theta_{tracan}}{WD_h \times WY_y \times DF_y \times TRACC_{r,r^{int},c,y} \times \mathbf{TRA^{int}}_{r,r^{int},c,y,h}}
 \end{aligned} \tag{6}
 $$
 
@@ -338,7 +339,7 @@ Ramping cost:
 
 $$
 \begin{aligned}
-C_{ramp} = \sum_{{r,t,s,y,h} \in \Theta_{ramp}}{ WD_h \times WY_y \times (RUC_t \times \mathbf{RAMP^{up}}_{r,t,s,y,h} + RDC_t \times \mathbf{RAMP^{down}}_{r,t,s,y,h})}
+C_{ramp} = \sum_{{r,t,s,y,h} \in \Theta_{ramp}}{ WD_h \times WY_y \times DF_y \times (RUC_t \times \mathbf{RAMP^{up}}_{r,t,s,y,h} + RDC_t \times \mathbf{RAMP^{down}}_{r,t,s,y,h})}
 \end{aligned} \tag{7}
 $$
 
@@ -346,9 +347,26 @@ Operating reserve cost:
 
 $$
 \begin{aligned}
-C_{op} = \sum_{{r,rt,t,s,y,h} \in \Theta_{proc}}{ WD_h \times WY_y \times ORC_{rt,t} \times \mathbf{ORP}_{r,rt,t,s,y,h} }
+C_{op} = \sum_{{r,rt,t,s,y,h} \in \Theta_{proc}}{ WD_h \times WY_y \times DF_y \times ORC_{rt,t} \times \mathbf{ORP}_{r,rt,t,s,y,h} }
 \end{aligned} \tag{8}
 $$
+
+Discount factor. The recurring terms (2), (3) and (5)–(8) carry $DF_y$ beside $WY_y$: the mean, over
+the calendar years $j$ that representative year $y$ stands for ($y - WY_y + 1$ through $y$), of
+each year's discount to the start of the first model year $y_0$, with costs incurred at the end of
+each year as in (4). $WY_y \times DF_y$ is the present value of one unit per year over the block.
+$DF_y$ is `discount_factor` in `src/cnems/common/accounting/cost_calculators.py`, with
+$d$ = `accounting.discount_rate`:
+
+$$
+\begin{aligned}
+DF_y = \frac{1}{WY_y} \sum_{j = y - WY_y + 1}^{y} (1+d)^{-(j - y_0 + 1)}
+     = \frac{PVA(d, WY_y) \times (1+d)^{-(y - WY_y + 1 - y_0)}}{WY_y}
+\end{aligned} \tag{DF}
+$$
+
+The demand-balance duals carry $WD_h \times WY_y \times DF_y$, so `get_elec_price` divides by all
+three to report prices in each year's own dollars.
 
 ### Constraints
 
@@ -1019,6 +1037,10 @@ representative year is charged for every calendar year it stands in for:
 - trade cost ($C_{tra}$, eq. 6)
 - ramping cost ($C_{ramp}$, eq. 7)
 - operating reserve cost ($C_{op}$, eq. 8)
+
+Each of these also carries the discount factor $DF_y$ (eq. DF), which discounts every calendar year
+of the block on its own: with $y_0$ = 2025 and a 3% discount rate, the 2030 block 2026–2030 has
+$DF_{2030}$ = 0.889, the mean of $1.03^{-2}$ through $1.03^{-6}$.
 
 The capacity expansion cost ($C_{exp}$, eq. 4a/4b) is **not** weighted: a build is a one-time
 cost, financed once. Its timing does follow the block, though: a build in representative year $y$

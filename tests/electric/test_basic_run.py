@@ -150,26 +150,39 @@ _GATED_BY_SWITCH = {
 # 7069235484.61) and expansion_no_learning 0.03% (6474740524.53 -> 6472764043.51), which builds
 # little.  For the reserve case the drop matches the overnight cost minus the DLC of nearly the
 # same builds.  The other configs, and all variable and constraint counts, are unchanged.
+# Note: all eight expected total costs below were re-captured (2026-12-02) when the recurring
+# objective terms (dispatch, unmet load, FOM, trade, ramping, reserves) were discounted to the
+# start of the first model year, 2025, by `discount_factor_year` (eq. DF in
+# docs/models/electricity.md), alongside `weight_year`.  At 3% with summary years 2025 and 2030
+# the factors are 0.971 and 0.837, a mean of 0.904:  basic -9.66% (8152448639.12 ->
+# 7364675397.62), exchange -9.64% (7069030790.54 -> 6387403748.31), expansion_no_learning -9.69%
+# (6472764043.51 -> 5845234494.30), ramping -9.68% (8225257879.01 -> 7429020979.51).  agg_years
+# fell -6.97% (32382704815.50 -> 30125077183.62); its 2023-2025 block has a factor of 1.0003 and
+# 2026-2030 one of 0.889.  The reserve/expansion configs fell less, since their already-discounted
+# capital cost does not move:  reserve_with_expansion_no_learning -8.63% (7027315630.64 ->
+# 6421004656.28), reserve_spinning_with_expansion_no_learning -8.63% (7037725703.99 ->
+# 6430523040.22), nonlinear_learning_with_reserve -8.58% (7069235484.61 -> 6462924510.65).
+# Variable and constraint counts are unchanged.
 configs = [
-    ('basic', 8152448639.12, 17430, 19182),
-    ('exchange', 7069030790.54, 20886, 22830),
-    ('expansion_no_learning', 6472764043.51, 17604, 19308),
-    ('ramping', 8225257879.01, 32406, 41646),
-    ('reserve_with_expansion_no_learning', 7027315630.64, 18756, 22188),
+    ('basic', 7364675397.62, 17430, 19182),
+    ('exchange', 6387403748.31, 20886, 22830),
+    ('expansion_no_learning', 5845234494.30, 17604, 19308),
+    ('ramping', 7429020979.51, 32406, 41646),
+    ('reserve_with_expansion_no_learning', 6421004656.28, 18756, 22188),
     # no good starting value,
     # but got 20% reduction after reformulating to honor sparsity from the upper bound table
     (
         'reserve_spinning_with_expansion_no_learning',
-        7037725703.99,
+        6430523040.22,
         51588,
         56748,
     ),
-    ('agg_years', 32382704815.50, 17430, 19182),  # <-- no good starting value
+    ('agg_years', 30125077183.62, 17430, 19182),  # <-- no good starting value
     # Nonlinear learning is paired with the reserve margin deliberately.  Without it the optimum
     # builds nothing, the learning term multiplies zero, and the case would pin solver tolerance
     # noise rather than model behavior.  Counts match the reserve/expansion case above because
     # only the objective expression differs between learning modes.
-    ('nonlinear_learning_with_reserve', 7069235484.61, 18756, 22188),
+    ('nonlinear_learning_with_reserve', 6462924510.65, 18756, 22188),
 ]
 
 # Nonlinear learning solves through IPOPT, whose termination tolerance is much looser than the LP

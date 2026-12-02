@@ -37,8 +37,10 @@ def test_base_solves(build_mini):
 
     assert status is IterationStatus.BEST
     assert sum(pyo.value(v) for v in model.unmet_load.values()) == pytest.approx(0.0)
-    # dispatch:  80 MW x 4 hr x 2 regions x 2 years x $30  +  FOM:  100 MW x $10 x 4 (r, y)
-    assert pyo.value(model.total_cost) == pytest.approx(80 * 4 * 2 * 2 * 30 + 100 * 10 * 4)
+    # each year:  dispatch 80 MW x 4 hr x 2 regions x $30  +  FOM 100 MW x $10 x 2 regions,
+    # discounted to the start of 2030 (3%, end-of-year):  1/1.03 in 2030, 1/1.03^2 in 2031
+    per_year = 80 * 4 * 2 * 30 + 100 * 10 * 2
+    assert pyo.value(model.total_cost) == pytest.approx(per_year * (1.03**-1 + 1.03**-2))
 
 
 def test_augment_with_storage(build_mini, mini_data):

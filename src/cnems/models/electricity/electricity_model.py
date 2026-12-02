@@ -10,7 +10,7 @@ from typing import Any
 
 import pyomo.environ as pyo
 
-from cnems.common.accounting.cost_calculators import loan_cost
+from cnems.common.accounting.cost_calculators import discount_factor, loan_cost
 from cnems.common.common_config import CommonConfig
 from cnems.common.integrated_model import IntegratedModel
 from cnems.common.validators import region_check
@@ -450,6 +450,24 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
 
         self.weight_year = pyo.Param(self.year, initialize=all_frames['weight_year'])
 
+        # all costs are discounted to the start of the first model year.  The recurring
+        # (year-weighted) terms carry the block's mean discount factor beside its weight.
+        acct = common_config.accounting
+        first_year = min(self.year)
+        self.discount_factor_year = pyo.Param(
+            self.year,
+            initialize={
+                y: discount_factor(
+                    discount_rate=acct.discount_rate,
+                    p_0=first_year,
+                    year=y,
+                    year_weight=int(pyo.value(self.weight_year[y])),
+                )
+                for y in self.year
+            },
+            within=pyo.PositiveReals,
+        )
+
         self.weight_hour = pyo.Param(self.hour, initialize=all_frames['weight_hour']['weight_hour'])
         self.weight_day = pyo.Param(self.day, initialize=all_frames['weight_day'])
         self.weight_season = pyo.Param(self.season, initialize=all_frames['weight_season'])
@@ -773,6 +791,8 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
         def dispatch_cost(m: PowerModel):
             """Dispatch cost (e.g., variable O&M cost) component for the objective function.
 
+            Weighted by ``weight_year`` and discounted by ``discount_factor_year``.
+
             Returns
             -------
             int
@@ -783,6 +803,7 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
                 * (
                     sum(
                         m.weight_year[y]
+                        * m.discount_factor_year[y]
                         * (
                             m.generation_cost[r, tech, step, y, season]
                             + (
@@ -796,6 +817,7 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
                     )
                     + sum(
                         m.weight_year[y]
+                        * m.discount_factor_year[y]
                         * (
                             0.5
                             * m.generation_cost[r, tech, step, y, season]
@@ -818,6 +840,8 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
         def unmet_load_cost(m: PowerModel):
             """Unmet load cost component for the objective function. Should equal zero.
 
+            Weighted by ``weight_year`` and discounted by ``discount_factor_year``.
+
             Returns
             -------
             int
@@ -826,6 +850,7 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
             return sum(
                 m.weight_day[m.map_hour_day[hr]]
                 * m.weight_year[y]
+                * m.discount_factor_year[y]  # for consistency...  not really necessary
                 * m.unmet_load[r, y, hr]
                 * m.unmet_load_penalty
                 for (r, y, hr) in m.elec_load
@@ -837,13 +862,18 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
         def fixed_om_cost(m: PowerModel):
             """Fixed operation and maintenance (FOM) cost component for the objective function.
 
+            Weighted by ``weight_year`` and discounted by ``discount_factor_year``.
+
             Returns
             -------
             int
                 FOM cost component
             """
             return sum(
-                m.weight_year[y] * m.fom_cost[r, tech, step] * m.capacity_total[r, tech, step, y]
+                m.weight_year[y]
+                * m.discount_factor_year[y]
+                * m.fom_cost[r, tech, step]
+                * m.capacity_total[r, tech, step, y]
                 for (r, tech, step, y) in m.capacity_total
             )
 
@@ -853,8 +883,6 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
         if elec_config.capacity_expansion:
             # builds are financed by a loan; only its payments within the horizon are costed,
             # discounted to the start of the first model year (see `loan_cost`)
-            acct = common_config.accounting
-            first_year = min(self.year)
             last_year = max(self.year)
 
             def discounted_loan_cost(capacity: Any, unit_cost: Any, year: int) -> Any:
@@ -983,6 +1011,8 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
             def trade_cost(m: PowerModel):
                 """Interregional and international trade cost component for the objective function.
 
+                Weighted by ``weight_year`` and discounted by ``discount_factor_year``.
+
                 Returns
                 -------
                 int
@@ -991,12 +1021,14 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
                 return sum(
                     m.weight_day[m.map_hour_day[hr]]
                     * m.weight_year[y]
+                    * m.discount_factor_year[y]
                     * m.trade_interregional[r, r1, y, hr]
                     * m.tran_cost[r, r1, y]
                     for (r, r1, y, hr) in m.trade_interregional
                 ) + sum(
                     m.weight_day[m.map_hour_day[hr]]
                     * m.weight_year[y]
+                    * m.discount_factor_year[y]
                     * m.trade_international[r, r_int, step, y, hr]
                     * m.tran_cost_intl[r, r_int, step, y]
                     for (r, r_int, step, y, hr) in m.international_trade_index
@@ -1012,6 +1044,8 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
             def ramp_cost(m: PowerModel):
                 """Ramping cost component for the objective function.
 
+                Weighted by ``weight_year`` and discounted by ``discount_factor_year``.
+
                 Returns
                 -------
                 int
@@ -1020,6 +1054,7 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
                 return sum(
                     m.weight_day[m.map_hour_day[hr]]
                     * m.weight_year[y]
+                    * m.discount_factor_year[y]
                     * (
                         m.generation_ramp_up[r, t_conv, step, y, hr] * m.ramp_up_cost[t_conv]
                         + m.generation_ramp_down[r, t_conv, step, y, hr] * m.ramp_down_cost[t_conv]
@@ -1037,6 +1072,8 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
             def operating_reserves_cost(m: PowerModel):
                 """Operating reserve cost component for the objective function.
 
+                Weighted by ``weight_year`` and discounted by ``discount_factor_year``.
+
                 Returns
                 -------
                 int
@@ -1046,6 +1083,7 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
                     m.reserve_cost[restype, tech]
                     * m.weight_day[m.map_hour_day[hr]]
                     * m.weight_year[y]
+                    * m.discount_factor_year[y]
                     * m.reserves_procurement[r, restype, tech, step, y, hr]
                     for (r, restype, tech, step, y, hr) in m.reserves_procurement_index
                 )

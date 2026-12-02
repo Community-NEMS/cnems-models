@@ -96,8 +96,8 @@ def test_btm_redispatch_without_expansion(build_mini, gas_group: MiniModelData) 
 
     The objective of this test is to show that, with capacity expansion off, a requirement is met
     by redispatch alone:  R1 runs its existing Gas for half of its 320 MWh load in place of the
-    cheaper GasCT, costs rise by 160 MWh x $10 in each of the two years, and R2 still runs only
-    GasCT.
+    cheaper GasCT, costs rise by 160 MWh x $10 in each of the two years (discounted to the start of
+    2030 at 3%), and R2 still runs only GasCT.
     """
     off = _solve(build_mini)
     gas_group.add_rps_requirement('gas', 'R1', 'BTM', 2030, 0.5)
@@ -109,7 +109,9 @@ def test_btm_redispatch_without_expansion(build_mini, gas_group: MiniModelData) 
         assert _generation(on, ['R1'], ['Gas'], year) == pytest.approx(160.0)
         assert _generation(on, ['R1'], ['GasCT'], year) == pytest.approx(160.0)
         assert _generation(on, ['R2'], ['Gas'], year) == pytest.approx(0.0)
-    assert pyo.value(on.total_cost) == pytest.approx(pyo.value(off.total_cost) + 2 * 1600.0)
+    assert pyo.value(on.total_cost) == pytest.approx(
+        pyo.value(off.total_cost) + 1600.0 * (1.03**-1 + 1.03**-2)
+    )
 
 
 def test_btm_all_is_one_constraint(build_mini, gas_group: MiniModelData) -> None:

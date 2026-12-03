@@ -86,7 +86,7 @@ DEFAULT_ACCOUNTING_CONFIG = AccountingConfig(
     default_loan_life=20,
     default_tech_life=30,
     loan_rate=0.05,
-    min_loan_payments=5,
+    min_loan_payments=1,
     discount_rate=0.03,
 )
 """A usable set of accounting defaults for dev/testing"""

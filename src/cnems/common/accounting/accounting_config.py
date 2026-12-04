@@ -13,7 +13,10 @@ from pydantic import BaseModel, field_validator
 
 
 class AccountingConfig(BaseModel):
-    """A container for accounting settings."""
+    """A container for accounting settings.
+
+    Loan and discount rates are real; costs are in the dollar year of the inputs.
+    """
 
     currency_base_year: int
     default_loan_life: int

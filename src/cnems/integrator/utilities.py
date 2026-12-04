@@ -129,7 +129,8 @@ def get_elec_price(instance: PowerModel | ConcreteModel, block=None) -> pd.DataF
 
     Prices from the duals carry the day weight, year weight, and year discount factor applied in
     the OBJ function.  This function retrieves the prices for all hours and removes all three to
-    return raw prices in each year's own dollars (and the day weights to use as needed).
+    return raw undiscounted prices, in the dollar year of the inputs (and the day weights to
+    use as needed).
 
     Parameters
     ----------
@@ -154,7 +155,7 @@ def get_elec_price(instance: PowerModel | ConcreteModel, block=None) -> pd.DataF
 
     # get electricity price duals and de-weight them (costs in the OBJ are up-weighted
     # by the day weight and year weight, and discounted by the year's discount factor, so
-    # removing all three gives prices in each year's own dollars)
+    # removing all three gives undiscounted prices, in the dollar year of the inputs)
     records = []
     # pyrefly: ignore[not-iterable]  - pyomo's IndexedComponent.__iter__ is untyped
     for index in c:

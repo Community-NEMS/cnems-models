@@ -148,10 +148,10 @@ in reserve times $HW_h$, not energy delivered. Capacities and line limits are in
 | $RTUB_{rt,t}$                     | reserve_tech_limit       | $\mathbb{R}^+_0$ | Maximum share of capacity that can provide reserve type $rt$                                 | fraction                   |
 | $CAPCL_{r,t,s,y}$                 | capital_cost             | $\mathbb{R}^+_0$ | Cost to build capacity, from `capital_cost`; the linear mode reprices it before each solve   | USD/MW                     |
 | $CAPC0_{r,t,s}$                   | capital_cost_initial     | $\mathbb{R}^+_0$ | Initial cost to build capacity, scaled by the learning multiplier in the learning modes      | USD/MW                     |
-| $i_L$                             | accounting.loan_rate          | $\mathbb{R}^+$   | Interest rate on the loans that finance builds                                               | fraction/yr                |
+| $i_L$                             | accounting.loan_rate          | $[0, 0.5]$       | Real interest rate on the loans that finance builds                                          | fraction/yr                |
 | $N_L$                             | accounting.default_loan_life  | $\mathbb{I}^+$   | Loan term                                                                                    | years                      |
 | $n_{min}$                         | accounting.min_loan_payments  | $\mathbb{I}^+$   | Fewest loan payments counted when the horizon ends sooner                                    | payments                   |
-| $d$                               | accounting.discount_rate      | $\mathbb{R}^+$   | Discount rate                                                                                | fraction/yr                |
+| $d$                               | accounting.discount_rate      | $[0, 0.5]$       | Real discount rate                                                                           | fraction/yr                |
 | $y_0$                             | discount_base_year            | $\mathbb{I}$     | First calendar year represented (`aggregate_start_year`, or the first summary year); costs are discounted to its start | year                       |
 | $LR_t$                            | learning_rate            | $\mathbb{R}^+_0$ | Learning curve exponent                                                                      | unitless                   |
 | $SCL_t$                           | supply_curve_learning    | $\mathbb{R}^+$   | Baseline capacity the learning curve is measured from. Must be strictly positive, since the curve divides by it and needs the base of the fractional power to stay positive | MW                         |
@@ -358,7 +358,7 @@ DF_y = \frac{1}{WY_y} \sum_{j = y - WY_y + 1}^{y} (1+d)^{-(j - y_0 + 1)}
 $$
 
 The demand-balance duals carry $WD_h \times WY_y \times DF_y$, so `get_elec_price` divides by all
-three to report prices in each year's own dollars.
+three to report undiscounted prices, in the dollar year of the inputs.
 
 ### Constraints
 

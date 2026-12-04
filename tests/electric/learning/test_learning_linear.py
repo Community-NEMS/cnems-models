@@ -322,12 +322,16 @@ def test_linear_learning_prices_builds_on_the_curve(learning_config_set):
     # would miss a change of a few dollars in it.  It is pinned on its own, tighter.  Re-captured
     # (2,525,039.44 -> 751,045.92) when builds were financed with the default accounting settings,
     # and again (751,045.92 -> 870,668.07, x 1.03^5) when the discount base moved from 2025 to the
-    # first model year, 2030.
-    assert value(model.capacity_expansion_cost) == pytest.approx(870668.0660408534, rel=1e-9)
+    # first model year, 2030.  Re-captured 2026-12-04, same builds:  870,668.07 -> 583,070.90 when
+    # the default min_loan_payments fell from 5 to 1, then -> 472,686.64 when the default loan life
+    # rose from 20 to 30 years.
+    assert value(model.capacity_expansion_cost) == pytest.approx(472686.6378002905, rel=1e-9)
     # Re-captured 2026-12-02, same builds throughout:  the base move above raised it by the
     # expansion cost's rise (9511757845.96 -> 9511877468.10), then discounting the recurring terms
-    # by discount_factor_year lowered it 12.2% (-> 8351300967.42).
-    assert value(model.total_cost) == pytest.approx(8351300967.41702)
+    # by discount_factor_year lowered it 12.2% (-> 8351300967.42).  Re-captured 2026-12-04:  the two
+    # default-accounting changes above lowered it by exactly the expansion cost's fall
+    # (-> 8351013370.25 -> 8350902985.99).
+    assert value(model.total_cost) == pytest.approx(8350902985.988779)
 
 
 @pytest.mark.parametrize(

@@ -122,7 +122,11 @@ def _hand_dlc(
     ('accounting', 'payments'),
     [
         # the horizon ends in 2031, short of 5 payments for either vintage
-        pytest.param(DEFAULT_ACCOUNTING_CONFIG, {2030: 5, 2031: 5}, id='minimum_payments'),
+        pytest.param(
+            DEFAULT_ACCOUNTING_CONFIG.model_copy(update={'min_loan_payments': 5}),
+            {2030: 5, 2031: 5},
+            id='minimum_payments',
+        ),
         # with a minimum of 1, payments run to the end of the horizon
         pytest.param(
             DEFAULT_ACCOUNTING_CONFIG.model_copy(update={'min_loan_payments': 1}),
@@ -131,7 +135,9 @@ def _hand_dlc(
         ),
         # a 3-year loan has only 3 payments, whatever the minimum
         pytest.param(
-            DEFAULT_ACCOUNTING_CONFIG.model_copy(update={'default_loan_life': 3}),
+            DEFAULT_ACCOUNTING_CONFIG.model_copy(
+                update={'default_loan_life': 3, 'min_loan_payments': 5}
+            ),
             {2030: 3, 2031: 3},
             id='loan_life',
         ),
@@ -169,7 +175,12 @@ def test_expansion_cost_is_discounted_loan_cost(
     ('accounting', 'payments', 'rep_year_payments'),
     [
         # 2030-2031 holds 2 payments, short of the minimum of 5
-        pytest.param(DEFAULT_ACCOUNTING_CONFIG, 5, 5, id='minimum_payments'),
+        pytest.param(
+            DEFAULT_ACCOUNTING_CONFIG.model_copy(update={'min_loan_payments': 5}),
+            5,
+            5,
+            id='minimum_payments',
+        ),
         # with a minimum of 1, payments run from 2030 through the end of the horizon
         pytest.param(
             DEFAULT_ACCOUNTING_CONFIG.model_copy(update={'min_loan_payments': 1}),

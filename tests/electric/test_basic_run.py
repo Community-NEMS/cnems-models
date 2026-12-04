@@ -174,17 +174,24 @@ _GATED_BY_SWITCH = {
 # 6421004656.28 -> 22767340631.87, reserve_spinning_with_expansion_no_learning 6430523040.22 ->
 # 22804912336.39, nonlinear_learning_with_reserve 6462924510.65 -> 22798331290.68.  The agg_years
 # case was dropped, since it now matches basic.  Variable and constraint counts are unchanged.
+# Note: the four expansion configs were re-captured (2026-12-04) when the default loan life rose
+# from 20 to 30 years.  The lower annual payment, counted over the few years left in the horizon,
+# lowers each:  expansion_no_learning -0.41% (22263782105.81 -> 22172099309.77),
+# reserve_with_expansion_no_learning -0.81% (22767340631.87 -> 22584008930.71),
+# reserve_spinning_with_expansion_no_learning -0.78% (22804912336.39 -> 22626685023.06),
+# nonlinear_learning_with_reserve -0.83% (22798331290.68 -> 22609802117.33).  The other configs,
+# and all variable and constraint counts, are unchanged.
 configs = [
     ('basic', 28395774515.62, 17430, 19182),
     ('exchange', 24689940680.98, 20886, 22830),
-    ('expansion_no_learning', 22263782105.81, 17604, 19308),
+    ('expansion_no_learning', 22172099309.77, 17604, 19308),
     ('ramping', 28590341893.25, 32406, 41646),
-    ('reserve_with_expansion_no_learning', 22767340631.87, 18756, 22188),
+    ('reserve_with_expansion_no_learning', 22584008930.71, 18756, 22188),
     # no good starting value,
     # but got 20% reduction after reformulating to honor sparsity from the upper bound table
     (
         'reserve_spinning_with_expansion_no_learning',
-        22804912336.39,
+        22626685023.06,
         51588,
         56748,
     ),
@@ -192,7 +199,7 @@ configs = [
     # builds nothing, the learning term multiplies zero, and the case would pin solver tolerance
     # noise rather than model behavior.  Counts match the reserve/expansion case above because
     # only the objective expression differs between learning modes.
-    ('nonlinear_learning_with_reserve', 22798331290.68, 18756, 22188),
+    ('nonlinear_learning_with_reserve', 22609802117.33, 18756, 22188),
 ]
 
 # Nonlinear learning solves through IPOPT, whose termination tolerance is much looser than the LP

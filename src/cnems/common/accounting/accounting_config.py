@@ -86,7 +86,7 @@ class AccountingConfig(BaseModel):
 
 DEFAULT_ACCOUNTING_CONFIG = AccountingConfig(
     currency_base_year=2025,
-    default_loan_life=20,
+    default_loan_life=30,
     default_tech_life=30,
     loan_rate=0.05,
     min_loan_payments=1,

@@ -103,7 +103,8 @@ def scale_load_with_enduses(data_root: Path, regions: Collection[str]) -> pd.Dat
     Raises
     ------
     ValueError
-        If a base-load hour is missing from enduse_shape.csv.
+        If the end uses in enduse_base_share.csv are empty or differ from those in
+        enduse_scalar.csv, or if a base-load hour is missing from enduse_shape.csv.
     """
     tic = datetime.now().astimezone()
 
@@ -119,9 +120,18 @@ def scale_load_with_enduses(data_root: Path, regions: Collection[str]) -> pd.Dat
 
     # annual incremental growth (fraction of the enduse's base load): year x enduse
     scalar = pd.read_csv(data_root / 'enduse_scalar.csv')
+    share_enduses = set(enduses)
+    scalar_enduses = set(scalar['enduse_cat'])
+    if not share_enduses:
+        raise ValueError('enduse_base_share.csv lists no end uses')
+    if share_enduses != scalar_enduses:
+        raise ValueError(
+            'End uses differ between enduse_base_share.csv and enduse_scalar.csv; '
+            f'only in base share: {sorted(share_enduses - scalar_enduses)}, '
+            f'only in scalar: {sorted(scalar_enduses - share_enduses)}'
+        )
     scalar = (
-        scalar[scalar['enduse_cat'].isin(enduses)]
-        .pivot(index='year', columns='enduse_cat', values='enduse_scalar_frac')
+        scalar.pivot(index='year', columns='enduse_cat', values='enduse_scalar_frac')
         .reindex(columns=enduses)
         .fillna(0.0)
     )

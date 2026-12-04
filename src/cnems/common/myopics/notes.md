@@ -72,7 +72,7 @@ that would be added to `exisiting_capacity`
 –––––––––––––––––– Visualization
 
 Data Years:  2030 - 2040 [inclusive]
-Summary Years:  2030, 2031, 2032, 2036, 2038
+Analysis Years:  2030, 2031, 2032, 2036, 2038
 Aggregation:  False
 
 Example for view depth=3, step size=1
@@ -95,7 +95,7 @@ A second example with larger step size and reversion.  Failed solve indicated by
 ```text
 
 Data Years:  2030 - 2040 [inclusive]
-Summary Years:  2030, 2031, 2032, 2033, 2035, 2036, 2038
+Analysis Years:  2030, 2031, 2032, 2033, 2035, 2036, 2038
 Aggregation:  False
 
 Example for view depth=3, step size=3
@@ -117,7 +117,7 @@ MI[3]                                                                           
 IOT run sequentially, we must feed the model sequential chunks of data.  So a data manager must:
 - Differentiate static/dynamic data
 - Hold the "starting" or initial data
-- Sequentially deliver the data for the summary years under analysis
+- Sequentially deliver the data for the analysis years
 - Accept updates that modify the base data after successful iteration either via direct replacement
   or layering
 
@@ -126,7 +126,7 @@ IOT run sequentially, we must feed the model sequential chunks of data.  So a da
 - Separate pure outputs from things needed to track state for next evolution
 - Coordinate the writing of those outputs to tables (when finalized)
 - Handle "reversions" when the process backs up a step by replacing previous data
-- Index data by summary year for revision access
+- Index data by analysis year for revision access
 
 ## Sequencing
 

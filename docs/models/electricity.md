@@ -127,6 +127,7 @@ in reserve times $HW_h$, not energy delivered. Capacities and line limits are in
 | $HR_t$                            | heat_rate                | $\mathbb{R}^+$   | Gas burned per MWh generated, for each technology in $T^{gas}$ (`heat_rate.csv`). Used only to report gas burn to the natural gas model; not in the objective or any constraint | MMBtu/MWh                  |
 | $UMLPEN$                          | unmet_load_penalty       | $\mathbb{R}^+_0$ | Unmet load penalty, a constant (50,000)                                                      | USD/MWh                    |
 | $WY_y$                            | weight_year              | $\mathbb{I}$     | number of years represented by a representative year (weight)                                | years/representative years |
+| $DF_y$                            | discount_factor_year     | $\mathbb{R}^+$   | Mean discount factor over the calendar years $y$ stands for, to the start of $y_0$ (eq. DF)   | fraction                   |
 | $HW_h$                            | weight_hour              | $\mathbb{I}$     | Number of hours represented by a representative hour (weight)                                | hours/representative hour  |
 | $WD_d$                            | weight_day               | $\mathbb{I}$     | Number of days represented by a representative day (weight); $WD_h$ is short for $WD_{MHD_h}$, the weight of the day hour $h$ belongs to | days/representative day    |
 | $MHD_h$                           | map_hour_day             | $\mathbb{I}$     | map representative hour to representative day                                                | unitless                   |
@@ -147,6 +148,11 @@ in reserve times $HW_h$, not energy delivered. Capacities and line limits are in
 | $RTUB_{rt,t}$                     | reserve_tech_limit       | $\mathbb{R}^+_0$ | Maximum share of capacity that can provide reserve type $rt$                                 | fraction                   |
 | $CAPCL_{r,t,s,y}$                 | capital_cost             | $\mathbb{R}^+_0$ | Cost to build capacity, from `capital_cost`; the linear mode reprices it before each solve   | USD/MW                     |
 | $CAPC0_{r,t,s}$                   | capital_cost_initial     | $\mathbb{R}^+_0$ | Initial cost to build capacity, scaled by the learning multiplier in the learning modes      | USD/MW                     |
+| $i_L$                             | accounting.loan_rate          | $[0, 0.5]$       | Real interest rate on the loans that finance builds                                          | fraction/yr                |
+| $N_L$                             | accounting.default_loan_life  | $\mathbb{I}^+$   | Loan term                                                                                    | years                      |
+| $n_{min}$                         | accounting.min_loan_payments  | $\mathbb{I}^+$   | Fewest loan payments counted when the horizon ends sooner                                    | payments                   |
+| $d$                               | accounting.discount_rate      | $[0, 0.5]$       | Real discount rate                                                                           | fraction/yr                |
+| $y_0$                             | discount_base_year            | $\mathbb{I}$     | First calendar year represented (`aggregate_start_year`, or the first summary year); costs are discounted to its start | year                       |
 | $LR_t$                            | learning_rate            | $\mathbb{R}^+_0$ | Learning curve exponent                                                                      | unitless                   |
 | $SCL_t$                           | supply_curve_learning    | $\mathbb{R}^+$   | Baseline capacity the learning curve is measured from. Must be strictly positive, since the curve divides by it and needs the base of the fractional power to stay positive | MW                         |
 | $RPSMIN_{g,k,y}$                  | rps_min_share            | $[0, 1]$         | Minimum share of the region key's annual load that group $g$ must generate under a Build To Minima requirement | fraction                   |
@@ -198,7 +204,7 @@ Dispatch cost:
 
 $$
 \begin{aligned}
-C_{disp} = \sum_{y \in Y} WY_y \sum_{h \in H} WD_h \Big( &\sum_{(r,t,s) | (r,t,s,y) \in \Theta_{gsrc}}{(SPR_{r,t,s,y,MHS_h} + NGADJ_{r,t,s,y,MHS_h}) \times \mathbf{GEN}_{r,t,s,y,h}} \\
+C_{disp} = \sum_{y \in Y} WY_y \, DF_y \sum_{h \in H} WD_h \Big( &\sum_{(r,t,s) | (r,t,s,y) \in \Theta_{gsrc}}{(SPR_{r,t,s,y,MHS_h} + NGADJ_{r,t,s,y,MHS_h}) \times \mathbf{GEN}_{r,t,s,y,h}} \\
 &+ \sum_{(r,t,s) | (r,t,s,y) \in \Theta_{ssrc}}{\big( 0.5 \times SPR_{r,t,s,y,MHS_h} \times (\mathbf{STOR^{in}}_{r,t,s,y,h} + \mathbf{STOR^{out}}_{r,t,s,y,h})} \\
 &+ HW_h \times STORLC \times \mathbf{STOR^{level}}_{r,t,s,y,h} \big) \Big)
 \end{aligned} \tag{2}
@@ -222,17 +228,42 @@ Unmet load cost:
 
 $$
 \begin{aligned}
-C_{unload} = \sum_{{r,y,h} \in \Theta_{um}}{ WD_h \times WY_y \times UMLPEN \times \mathbf{UNLOAD}_{r,y,h}}
+C_{unload} = \sum_{{r,y,h} \in \Theta_{um}}{ WD_h \times WY_y \times DF_y \times UMLPEN \times \mathbf{UNLOAD}_{r,y,h}}
 \end{aligned} \tag{3}
 $$
 
 Capacity expansion cost, (4a) when `expansion_learning_type` is `nonlinear` and (4b) when it is `linear` or
 `disabled`. It applies only when `capacity_expansion` is true; otherwise $C_{exp} = 0$.
 
+Builds are financed by a loan. Each build's overnight cost $C$ is charged as its discounted loan cost
+$DLC_y(C)$: the sum of the level payments on a loan of $C$ starting in the year $v_y$, counted through the last
+model year $y_e$ (but at least $n_{min}$, and at most the loan term), each discounted to the start of the
+first calendar year represented, $y_0$. A build in
+representative year $y$ serves every calendar year $y$ stands for, so its loan starts in the first of them,
+$v_y = y - WY_y + 1$; without year aggregation $WY_y = 1$ and $v_y = y$:
+
 $$
 \begin{aligned}
-C_{exp} = &\sum_{{r,t,s,y} \in \Theta_{new}} CAPC0_{r,t,s} \\
-&\times \left (\frac{ SCL_t + \sum_{{r',t',s'} \in \Theta_{cc0} | t' = t}{ \sum_{y' \in Y | y'\lt y}{\mathbf{CAP^{new}}_{r',t,s',y'}}} }{SCL_t} \right) ^{-LR_t} \times \mathbf{CAP^{new}}_{r,t,s,y} \\
+DLC_y(C) &= C \times CRF(i_L, N_L) \times PVA(d, n_y) \times (1+d)^{-(v_y - y_0)} \\
+v_y &= y - WY_y + 1 \\
+n_y &= \min\big(\max(y_e - v_y + 1,\ n_{min}),\ N_L\big) \\
+CRF(i, n) &= \frac{i (1+i)^n}{(1+i)^n - 1}, \qquad PVA(i, n) = \frac{(1+i)^n - 1}{i (1+i)^n}
+\end{aligned} \tag{4}
+$$
+
+$CRF$ turns the overnight cost into the annual loan payment and $PVA$ values $n_y$ end-of-year payments
+at the start of year $v_y$. $DLC$ is `loan_cost` in `src/cnems/common/accounting/cost_calculators.py`; its
+rates and loan terms come from `CommonConfig.accounting` (`[common.accounting]`, defaulting to
+`DEFAULT_ACCOUNTING_CONFIG`); `accounting.currency_base_year` is not used for discounting. Since $y_0$
+is the first year represented, $v_y \ge y_0$ for every build. Payments past $y_e$ are not counted
+unless $n_{min}$ requires them. Every calendar year from $v_y$ through $y_e$ is represented (gaps
+between summary years are always aggregated), so the counted payments line up with the years the
+model operates. The recurring terms of (1) are discounted to the same base through $DF_y$ (eq. DF).
+
+$$
+\begin{aligned}
+C_{exp} = &\sum_{{r,t,s,y} \in \Theta_{new}} DLC_y \Big( CAPC0_{r,t,s} \\
+&\times \left (\frac{ SCL_t + \sum_{{r',t',s'} \in \Theta_{cc0} | t' = t}{ \sum_{y' \in Y | y'\lt y}{\mathbf{CAP^{new}}_{r',t,s',y'}}} }{SCL_t} \right) ^{-LR_t} \times \mathbf{CAP^{new}}_{r,t,s,y} \Big) \\
 &\quad \text{if expansion learning type} = \mathtt{nonlinear}
 \end{aligned} \tag{4a}
 $$
@@ -260,7 +291,7 @@ source data, which predates AEO2026; geothermal, for one, is 8 percent there and
 
 $$
 \begin{aligned}
-C_{exp} = &\sum_{{r,t,s,y} \in \Theta_{new}}{ CAPCL_{r,t,s,y} \times \mathbf{CAP^{new}}_{r,t,s,y}} \\
+C_{exp} = &\sum_{{r,t,s,y} \in \Theta_{new}}{ DLC_y \big( CAPCL_{r,t,s,y} \times \mathbf{CAP^{new}}_{r,t,s,y} \big)} \\
 &\quad \text{if expansion learning type} \neq \mathtt{nonlinear}
 \end{aligned} \tag{4b}
 $$
@@ -282,7 +313,7 @@ Fixed O\&M cost:
 
 $$
 \begin{aligned}
-C_{fom} = \sum_{{r,t,s,y} \in \Theta_{SC}}{ WY_y \times FOMC_{r,t,s} \times \mathbf{CAP^{tot}}_{r,t,s,y}}
+C_{fom} = \sum_{{r,t,s,y} \in \Theta_{SC}}{ WY_y \times DF_y \times FOMC_{r,t,s} \times \mathbf{CAP^{tot}}_{r,t,s,y}}
 \end{aligned} \tag{5}
 $$
 
@@ -290,8 +321,8 @@ Interregional trade cost:
 
 $$
 \begin{aligned}
-C_{tra} = &\sum_{{r,r1,y,h} \in \Theta_{tra}}{ WD_h \times WY_y \times TRAC_{r,r1,y} \times \mathbf{TRA}_{r,r1,y,h}} \\
-&+ \sum_{{r,r^{int},c,y,h} \in \Theta_{tracan}}{WD_h \times WY_y \times TRACC_{r,r^{int},c,y} \times \mathbf{TRA^{int}}_{r,r^{int},c,y,h}}
+C_{tra} = &\sum_{{r,r1,y,h} \in \Theta_{tra}}{ WD_h \times WY_y \times DF_y \times TRAC_{r,r1,y} \times \mathbf{TRA}_{r,r1,y,h}} \\
+&+ \sum_{{r,r^{int},c,y,h} \in \Theta_{tracan}}{WD_h \times WY_y \times DF_y \times TRACC_{r,r^{int},c,y} \times \mathbf{TRA^{int}}_{r,r^{int},c,y,h}}
 \end{aligned} \tag{6}
 $$
 
@@ -299,7 +330,7 @@ Ramping cost:
 
 $$
 \begin{aligned}
-C_{ramp} = \sum_{{r,t,s,y,h} \in \Theta_{ramp}}{ WD_h \times WY_y \times (RUC_t \times \mathbf{RAMP^{up}}_{r,t,s,y,h} + RDC_t \times \mathbf{RAMP^{down}}_{r,t,s,y,h})}
+C_{ramp} = \sum_{{r,t,s,y,h} \in \Theta_{ramp}}{ WD_h \times WY_y \times DF_y \times (RUC_t \times \mathbf{RAMP^{up}}_{r,t,s,y,h} + RDC_t \times \mathbf{RAMP^{down}}_{r,t,s,y,h})}
 \end{aligned} \tag{7}
 $$
 
@@ -307,9 +338,27 @@ Operating reserve cost:
 
 $$
 \begin{aligned}
-C_{op} = \sum_{{r,rt,t,s,y,h} \in \Theta_{proc}}{ WD_h \times WY_y \times ORC_{rt,t} \times \mathbf{ORP}_{r,rt,t,s,y,h} }
+C_{op} = \sum_{{r,rt,t,s,y,h} \in \Theta_{proc}}{ WD_h \times WY_y \times DF_y \times ORC_{rt,t} \times \mathbf{ORP}_{r,rt,t,s,y,h} }
 \end{aligned} \tag{8}
 $$
+
+Discount factor. The recurring terms (2), (3) and (5)–(8) carry $DF_y$ beside $WY_y$: the mean, over
+the calendar years $j$ that representative year $y$ stands for ($y - WY_y + 1$ through $y$), of
+each year's discount to the start of $y_0$, the first calendar year represented, with costs incurred
+at the end of each year as in (4). Every $j \ge y_0$, so $DF_y \le 1/(1+d)$. $WY_y \times DF_y$ is
+the present value of one unit per year over the block.
+$DF_y$ is `discount_factor` in `src/cnems/common/accounting/cost_calculators.py`, with
+$d$ = `accounting.discount_rate`:
+
+$$
+\begin{aligned}
+DF_y = \frac{1}{WY_y} \sum_{j = y - WY_y + 1}^{y} (1+d)^{-(j - y_0 + 1)}
+     = \frac{PVA(d, WY_y) \times (1+d)^{-(y - WY_y + 1 - y_0)}}{WY_y}
+\end{aligned} \tag{DF}
+$$
+
+The demand-balance duals carry $WD_h \times WY_y \times DF_y$, so `get_elec_price` divides by all
+three to report undiscounted prices, in the dollar year of the inputs.
 
 ### Constraints
 
@@ -889,17 +938,31 @@ requirements, and the `rps_feasibility` pre-solve report.
 
 The model solves only the years listed in `summary_years`. Year aggregation lets each of those
 solved years stand in for a *block* of calendar years, so that a run with a handful of solved years
-still accounts for costs over the full horizon. It is controlled by three fields in the `[common]`
-section of the run configuration (`CommonConfig`):
+still accounts for costs over the full horizon. It is set by two fields in the `[common]` section of
+the run configuration (`CommonConfig`):
 
 | Field                  | Type          | Role                                                                                    |
 |:-----------------------|:--------------|:----------------------------------------------------------------------------------------|
-| `summary_years`        | `list[int]`   | The representative (solved) years. These are the only members of the model's year set. |
-| `aggregate_years`      | `bool`        | Turns aggregation on. When `false`, each summary year represents only itself.          |
-| `aggregate_start_year` | `int`         | The first calendar year covered by aggregation. The key must be present even when `aggregate_years = false`, where it is ignored. |
+| `summary_years`        | `list[int]`   | The representative (solved) years, ascending. These are the only members of the model's year set. |
+| `aggregate_start_year` | `int`, optional | The first calendar year represented, which opens the first block. Also the discount base year $y_0$. |
 
-When `aggregate_years = true`, `CommonConfig` rejects an `aggregate_start_year` later than the earliest summary
-year.
+Aggregation is on in either of two cases:
+
+1. **The summary years are not sequential** (e.g. `[2025, 2030]`). The years between them are
+   aggregated onto the next summary year, and `aggregate_start_year` is **required** to open the
+   first block.
+2. **`aggregate_start_year` is supplied.** It must precede the first summary year, so the first
+   block runs from the start year through the first summary year and is at least two years long.
+
+Otherwise the summary years are sequential with no start year (e.g. `[2030, 2031, 2032]`), and
+each represents only itself.
+
+`CommonConfig` logs an error and raises `ValueError` if the summary years are not sequential and no
+start year is given, or if a start year is on or after the first summary year.
+
+The discount base year $y_0$ (`discount_base_year`) is the first calendar year represented:
+`aggregate_start_year` when years are aggregated, otherwise the first summary year. No represented
+year precedes it.
 
 #### Year mapping and weights
 
@@ -920,7 +983,8 @@ For example, with `aggregate_start_year = 2023` and `summary_years = [2025, 2030
 | 2035                | 2031 – 2035               |        5        |
 
 Years before `aggregate_start_year` and after the last summary year are not represented at all.
-With `aggregate_years = false`, `year_map` is the identity on `summary_years` and every weight is 1.
+Without aggregation the summary years are sequential, `year_map` is the identity on them, and every
+weight is 1. Either way, every calendar year from $y_0$ through the last summary year is represented.
 
 #### What is aggregated
 
@@ -982,6 +1046,14 @@ representative year is charged for every calendar year it stands in for:
 - ramping cost ($C_{ramp}$, eq. 7)
 - operating reserve cost ($C_{op}$, eq. 8)
 
+Each of these also carries the discount factor $DF_y$ (eq. DF), which discounts every calendar year
+of the block on its own. In the example above $y_0$ = 2023, so at a 3% discount rate the 2025 block
+(2023–2025) has $DF_{2025}$ = 0.943, the mean of $1.03^{-1}$ through $1.03^{-3}$, and the 2030 block
+(2026–2030) has $DF_{2030}$ = 0.838, the mean of $1.03^{-4}$ through $1.03^{-8}$.
+
 The capacity expansion cost ($C_{exp}$, eq. 4a/4b) is **not** weighted: a build is a one-time
-cost, incurred once whichever year it is placed in. The constraints do not use $WY_y$; each
+cost, financed once. Its timing does follow the block, though: a build in representative year $y$
+is financed from the first calendar year $y$ stands for, $v_y = y - WY_y + 1$ (eq. 4), since that
+is when the model has its capacity in service. With `aggregate_start_year = 2023` and
+`summary_years = [2025, 2030, 2035]`, a 2030 build is financed from 2026. The constraints do not use $WY_y$; each
 representative year is operated as a single typical year.

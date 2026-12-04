@@ -249,12 +249,11 @@ class ModelSets:
         )  # TODO:  review this creator
 
         # Temporal Sets - Years
-        # if aggregation is commanded make a year map and weighting map, else create a trivial map
-        if common_config.aggregate_years:
+        # if years are aggregated make a year map and weighting map, else create a trivial map
+        if common_config.aggregate_start_year is not None:
+            # CommonConfig sets aggregation exactly when a start year is given
             self.year_map = ModelSets._create_year_map(
                 agg_years=common_config.summary_years,
-                # pyrefly: ignore[bad-argument-type]  - CommonConfig validates that
-                # aggregate_start_year is set whenever aggregate_years is True
                 start_year=common_config.aggregate_start_year,
             )
             self.year_agg_weights = ModelSets._create_year_agg_weights(self.year_map)
@@ -262,6 +261,14 @@ class ModelSets:
             # the "year_map" is just a trivial mapping of the selected years onto themselves
             self.year_map = {y: y for y in common_config.summary_years}
             self.year_agg_weights = dict.fromkeys(common_config.summary_years, 1)
+
+        # costs are discounted to the start of the first calendar year represented
+        self.discount_base_year: int = common_config.discount_base_year
+        if self.discount_base_year != min(self.year_map):
+            raise ValueError(
+                f'discount base year {self.discount_base_year} is not the first year in the '
+                f'year map ({min(self.year_map)})'
+            )
 
         # the year-map is used as a df in some spots, so add it here
         self.year_map_df = pd.DataFrame(self.year_map.items(), columns=['year', 'Map_year'])

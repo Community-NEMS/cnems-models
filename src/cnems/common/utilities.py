@@ -6,6 +6,7 @@ from datetime import datetime
 from logging import getLogger
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 # Establish logger
@@ -71,73 +72,105 @@ def scale_load(data_root):
     return df
 
 
-# TODO:  Simple profiling shows that this function is SUPER slow.  Consider refactor ideas...
-# update to above:  pre-filtering regions makes this much more tolerable.  More to do ?
-def scale_load_with_enduses(data_root: Path, regions: Collection[str]):
+def scale_load_with_enduses(data_root: Path, regions: Collection[str]) -> pd.DataFrame:
     """Scales the base-year load out to every model year using per-enduse scalars.
 
-    Reads in base_load.csv (load in MWh for all regions/hours for first year),
-    enduse_base_share.csv (the shares of demand for each enduse in the base year) and
-    enduse_scalar.csv (a multiplier for all model years by enduse category). Merges the data and
-    multiplies the load by the adjusted enduse scalar and then sums up to new load estimates for
-    all model years.
+    Reads base_load.csv (MWh by region/hour in the base year), enduse_base_share.csv (each
+    enduse's share of base-year demand), enduse_scalar.csv (annual growth by year/enduse, as a
+    fraction of that enduse's base load) and enduse_shape.csv (each enduse's share of its annual
+    load in each hour).  The future load is
+
+    ``Load[r, h, y] = base[r, h] + total[r] * F[y, h]``,
+    ``F[y, h] = sum_e scalar[y, e] * base_share[e] * shape[e, h]``
+
+    where ``total[r]`` is the region's annual base load.  ``F`` is region-independent, so it is
+    one (year x enduse) @ (enduse x hour) product rather than a merge across every
+    enduse/year/region/hour combination.
+
+    Parameters
+    ----------
+    data_root : Path
+        Directory holding the four CSVs.
+    regions : Collection[str]
+        Regions to keep.
 
     Returns
     -------
-    pandas.core.frame.DataFrame
-        dataframe that contains load for all regions/years/hours
+    pandas.DataFrame
+        Columns ``region, year, hour, Load``: every base-load row (in file order), repeated for
+        each year in ascending order.  Empty if ``regions`` is empty.
+
+    Raises
+    ------
+    ValueError
+        If the end uses in enduse_base_share.csv are empty or differ from those in
+        enduse_scalar.csv, or if a base-load hour is missing from enduse_shape.csv.
     """
     tic = datetime.now().astimezone()
 
     if len(regions) == 0:
         logger.warning('No regions specified, returning empty Load DataFrame when scaling end uses')
         return pd.DataFrame()
+
     # share of total base load that is assigned to each enduse cat
-    eu = pd.read_csv(data_root / 'enduse_base_share.csv').rename(
-        columns={'enduse_base_share_frac': 'base_year_share'}
+    base_share = pd.read_csv(data_root / 'enduse_base_share.csv').set_index('enduse_cat')[
+        'enduse_base_share_frac'
+    ]
+    enduses = base_share.index
+
+    # annual incremental growth (fraction of the enduse's base load): year x enduse
+    scalar = pd.read_csv(data_root / 'enduse_scalar.csv')
+    share_enduses = set(enduses)
+    scalar_enduses = set(scalar['enduse_cat'])
+    if not share_enduses:
+        raise ValueError('enduse_base_share.csv lists no end uses')
+    if share_enduses != scalar_enduses:
+        raise ValueError(
+            'End uses differ between enduse_base_share.csv and enduse_scalar.csv; '
+            f'only in base share: {sorted(share_enduses - scalar_enduses)}, '
+            f'only in scalar: {sorted(scalar_enduses - share_enduses)}'
+        )
+    scalar = (
+        scalar.pivot(index='year', columns='enduse_cat', values='enduse_scalar_frac')
+        .reindex(columns=enduses)
+        .fillna(0.0)
     )
 
-    # annual incremental growth (percent of eu baseload)
-    eus = pd.read_csv(data_root / 'enduse_scalar.csv').rename(
-        columns={'enduse_scalar_frac': 'increment_annual'}
+    # each enduse's share of its annual load by hour: enduse x hour
+    shape = (
+        pd.read_csv(data_root / 'enduse_shape.csv')
+        .pivot(index='enduse_cat', columns='hour', values='enduse_shape_frac')
+        .reindex(index=enduses)
+        .fillna(0.0)
     )
 
-    # converts the annual increment to percent of total baseload
-    eu = pd.merge(eu, eus, how='left', on='enduse_cat')
-    eu['increment_annual'] = eu['increment_annual'] * eu['base_year_share']
-    eu = eu.drop(columns=['base_year_share'])
+    # hourly increment as a fraction of the region's annual base load: year x hour
+    frac = (scalar.to_numpy() * base_share.to_numpy()) @ shape.to_numpy()
 
-    # baseload total
     load = pd.read_csv(data_root / 'base_load.csv').rename(columns={'base_load_mwh': 'Load'})
-    # convert region names to strings
     load['region'] = load['region'].astype(str)
-    # filter to regions of interest
-    load = load[load['region'].isin(regions)]
+    load = load[load['region'].isin(regions)].reset_index(drop=True)
 
-    bla = load.groupby(by=['region'], as_index=False).sum().drop(columns=['hour'])
+    hour_pos = shape.columns.get_indexer(pd.Index(load['hour']))
+    if (hour_pos < 0).any():
+        missing = sorted(set(load['hour'][hour_pos < 0]))
+        raise ValueError(f'base_load hours missing from enduse_shape.csv: {missing[:10]}')
+    region_total = load['region'].map(load.groupby('region')['Load'].sum()).to_numpy()
 
-    # converts the annual increment to mwh
-    eu = pd.merge(eu, bla, how='cross')
-    eu['increment_annual'] = eu['increment_annual'] * eu['Load']
-    eu = eu.drop(columns=['Load'])
-
-    # percent of enduse load for each hour
-    euh = pd.read_csv(data_root / 'enduse_shape.csv').rename(columns={'enduse_shape_frac': 'share'})
-
-    # converts the annual increment to an hourly increment
-    eu = pd.merge(eu, euh, how='left', on=['enduse_cat'])
-    eu['increment'] = eu['increment_annual'] * eu['share']
-    eu = eu.drop(columns=['increment_annual', 'share'])
-    eu = (
-        eu.groupby(by=['year', 'region', 'hour'], as_index=False).sum().drop(columns=['enduse_cat'])
+    # (base-load row) x year, raveled row-major so each row's years are contiguous
+    future = load['Load'].to_numpy()[:, None] + region_total[:, None] * frac[:, hour_pos].T
+    years = scalar.index.to_numpy()
+    n_years = len(years)
+    out = pd.DataFrame(
+        {
+            'region': load['region'].repeat(n_years).to_numpy(),
+            'year': np.tile(years, len(load)),
+            'hour': load['hour'].repeat(n_years).to_numpy(),
+            'Load': future.ravel(),
+        }
     )
-
-    # creates future load
-    load = pd.merge(load, eu, how='left', on=['region', 'hour'])
-    load['Load'] = load['Load'] + load['increment']
-    load = load[['region', 'year', 'hour', 'Load']]
 
     toc = datetime.now().astimezone()
     logger.info(f'Time to scale load: {(toc - tic).total_seconds():0.2f} sec')
 
-    return load
+    return out

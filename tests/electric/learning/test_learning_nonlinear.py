@@ -15,11 +15,17 @@ second buildable Solar step and a second learning tech (Nuclear) to check which 
 toward a tech's experience.  The tests evaluate the nonlinear objective at fixed build levels on
 an unsolved model, so they need no nonlinear solver.  The solved nonlinear case is pinned in
 ``test_basic_run.py``.
+
+Each build's learned overnight cost is financed in the objective, so expected costs scale each
+vintage's overnight price by ``_dlc`` (its discounted loan cost per dollar).  "Undiscounted" in
+the tests below means no *learning* discount; the financing applies either way.
 """
 
 import pytest
 from pyomo.common.numeric_types import value
 
+from cnems.common.accounting.accounting_config import DEFAULT_ACCOUNTING_CONFIG
+from cnems.common.accounting.cost_calculators import loan_cost
 from cnems.models.electricity.electricity_model import PowerModel
 from tests.electric.mini_model import add_solar_learning
 
@@ -82,6 +88,38 @@ def multi_learner_model(mini_data, build_mini) -> PowerModel:
     return model
 
 
+def _dlc(model: PowerModel, vintage: int) -> float:
+    """
+    Discounted loan cost of one dollar of overnight cost built in ``vintage``.
+
+    Parameters
+    ----------
+    model : PowerModel
+        The built model; its last year ends the horizon.
+    vintage : int
+        Build year.
+
+    Returns
+    -------
+    float
+        The factor the objective applies to a ``vintage`` build's overnight cost.
+    """
+    acct = DEFAULT_ACCOUNTING_CONFIG
+    return float(
+        loan_cost(
+            capacity=1.0,
+            capacity_cost=1.0,
+            loan_rate=acct.loan_rate,
+            loan_lifetime=acct.default_loan_life,
+            min_loan_payments=acct.min_loan_payments,
+            p_0=int(value(model.discount_base_year)),
+            p_e=max(model.year),
+            discount_rate=acct.discount_rate,
+            vintage=vintage,
+        )
+    )
+
+
 def _multiplier(experience_mw: float) -> float:
     """The learning curve written out longhand, for the mini model's Solar."""
     return ((BASELINE + experience_mw) / BASELINE) ** -RATE
@@ -141,11 +179,12 @@ def test_nonlinear_learning_objective(nonlinear_model: PowerModel) -> None:
     """The expansion cost matches the curve written out by hand, and learning is subadditive.
 
     With every build at ``level`` MW, the two 2030 builds pay full price and the two 2031 builds
-    are discounted by the 2 x ``level`` MW built in 2030:
-    ``2 x level x 1000 x (1 + multiplier(2 x level))``.
+    are discounted by the 2 x ``level`` MW built in 2030, each year financed at its own DLC:
+    ``2 x level x 1000 x (dlc(2030) + dlc(2031) x multiplier(2 x level))``.
     """
     model = nonlinear_model
     assert len(model.capacity_builds) == 4  # R1/R2 x 2030/2031
+    first, last = min(model.year), max(model.year)
 
     def cost_at(level: float) -> float:
         return _expansion_cost_with(model, dict.fromkeys(model.capacity_builds, level))
@@ -154,7 +193,12 @@ def test_nonlinear_learning_objective(nonlinear_model: PowerModel) -> None:
     assert cost_at(0.0) == pytest.approx(0.0, abs=1e-9)
 
     for level in (_BUILD_MW, 2.5 * _BUILD_MW):
-        expected = 2 * level * INITIAL_COST * (1 + _multiplier(2 * level))
+        expected = (
+            2
+            * level
+            * INITIAL_COST
+            * (_dlc(model, first) + _dlc(model, last) * _multiplier(2 * level))
+        )
         assert cost_at(level) == pytest.approx(expected)
 
     # Learning makes cost subadditive in cumulative builds: 2.5x the capacity costs less than 2.5x
@@ -174,7 +218,7 @@ def test_nonlinear_build_does_not_discount_itself(nonlinear_model: PowerModel) -
     keys = [k for k in model.capacity_builds if k[3] == first_year]
     assert len(keys) == 2
     cost = _expansion_cost_with(model, dict.fromkeys(keys, _BUILD_MW))
-    assert cost == pytest.approx(len(keys) * _BUILD_MW * INITIAL_COST)
+    assert cost == pytest.approx(len(keys) * _BUILD_MW * INITIAL_COST * _dlc(model, first_year))
 
 
 def test_nonlinear_experience_pools_across_regions(nonlinear_model: PowerModel) -> None:
@@ -188,15 +232,16 @@ def test_nonlinear_experience_pools_across_regions(nonlinear_model: PowerModel) 
     model = nonlinear_model
     source = ('R1', 'Solar', 1, min(model.year))
     later = ('R2', 'Solar', 1, max(model.year))
-    full_price = _BUILD_MW * INITIAL_COST
+    source_price = _BUILD_MW * INITIAL_COST * _dlc(model, source[3])
+    later_price = _BUILD_MW * INITIAL_COST * _dlc(model, later[3])
 
     # With no prior experience anywhere, the later build is charged undiscounted.
-    assert _expansion_cost_with(model, {later: _BUILD_MW}) == pytest.approx(full_price)
+    assert _expansion_cost_with(model, {later: _BUILD_MW}) == pytest.approx(later_price)
 
     pooled = _expansion_cost_with(model, {source: _BUILD_MW, later: _BUILD_MW})
     # Guard: the discount must be resolvable at approx's tolerance, or this test proves nothing.
-    assert pooled != pytest.approx(2 * full_price)
-    assert pooled == pytest.approx(full_price + full_price * _multiplier(_BUILD_MW))
+    assert pooled != pytest.approx(source_price + later_price)
+    assert pooled == pytest.approx(source_price + later_price * _multiplier(_BUILD_MW))
 
 
 def test_nonlinear_experience_pools_across_steps(multi_learner_model: PowerModel) -> None:
@@ -209,8 +254,8 @@ def test_nonlinear_experience_pools_across_steps(multi_learner_model: PowerModel
     model = multi_learner_model
     source = ('R1', 'Solar', 1, min(model.year))
     later = ('R2', 'Solar', 2, max(model.year))
-    source_price = _BUILD_MW * INITIAL_COST
-    later_price = _BUILD_MW * SOLAR_STEP_2_COST
+    source_price = _BUILD_MW * INITIAL_COST * _dlc(model, source[3])
+    later_price = _BUILD_MW * SOLAR_STEP_2_COST * _dlc(model, later[3])
 
     assert _expansion_cost_with(model, {later: _BUILD_MW}) == pytest.approx(later_price)
 
@@ -232,4 +277,6 @@ def test_nonlinear_experience_stays_within_tech(multi_learner_model: PowerModel)
     later = ('R2', 'Solar', 1, max(model.year))
 
     cost = _expansion_cost_with(model, {other: _BUILD_MW, later: _BUILD_MW})
-    assert cost == pytest.approx(_BUILD_MW * (NUCLEAR_COST + INITIAL_COST))
+    assert cost == pytest.approx(
+        _BUILD_MW * (NUCLEAR_COST * _dlc(model, other[3]) + INITIAL_COST * _dlc(model, later[3]))
+    )

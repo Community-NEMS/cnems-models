@@ -83,13 +83,18 @@ def main(config_path: Path, debug: bool = False) -> None:
 
             logger.info('Starting Logging')
             logger.info(f'Model running in: {common_config.mode} mode')
+            # only a standalone run that solves the electricity model discounts costs
+            discounts = common_config.mode is RunMode.STANDALONE and bool(
+                {ModelType.ELECTRICITY, ModelType.ALL} & set(common_config.models_to_run)
+            )
             logger.info(
                 f'Years: {common_config.summary_years}'
                 + (
-                    f' aggregated with start year {common_config.aggregate_start_year}'
+                    f' aggregated from start year {common_config.aggregate_start_year}'
                     if common_config.aggregate_years
                     else ''
                 )
+                + (f'; costs discounted to {common_config.discount_base_year}' if discounts else '')
             )
             if common_config.mode is RunMode.STANDALONE:
                 _run_standalone(common_config, remainder)

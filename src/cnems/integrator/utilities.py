@@ -127,9 +127,10 @@ HI = namedtuple('HI', ['region', 'year'])
 def get_elec_price(instance: PowerModel | ConcreteModel, block=None) -> pd.DataFrame:
     """Pulls hourly electricity prices from completed PowerModel and de-weights them.
 
-    Prices from the duals are weighted by the day and year weights applied in the OBJ function
-    This function retrieves the prices for all hours and removes the day and annual weights to
-    return raw prices (and the day weights to use as needed)
+    Prices from the duals carry the day weight, year weight, and year discount factor applied in
+    the OBJ function.  This function retrieves the prices for all hours and removes all three to
+    return raw undiscounted prices, in the dollar year of the inputs (and the day weights to
+    use as needed).
 
     Parameters
     ----------
@@ -153,7 +154,8 @@ def get_elec_price(instance: PowerModel | ConcreteModel, block=None) -> pd.DataF
         model = instance
 
     # get electricity price duals and de-weight them (costs in the OBJ are up-weighted
-    # by the day weight and year weight)
+    # by the day weight and year weight, and discounted by the year's discount factor, so
+    # removing all three gives undiscounted prices, in the dollar year of the inputs)
     records = []
     # pyrefly: ignore[not-iterable]  - pyomo's IndexedComponent.__iter__ is untyped
     for index in c:
@@ -169,10 +171,12 @@ def get_elec_price(instance: PowerModel | ConcreteModel, block=None) -> pd.DataF
         day_wt = model.weight_day[day]
         # pyrefly: ignore[bad-index]  - pyomo params attached at runtime read as Component
         year_wt = model.weight_year[ei.year]
+        # pyrefly: ignore[bad-index]  - pyomo params attached at runtime read as Component
+        discount = model.discount_factor_year[ei.year]
 
-        # remove the weighting & record
+        # remove the weighting and discounting & record
         # pyrefly: ignore[unsupported-operation]  - pyomo ParamData arithmetic is untyped
-        unweighted_cost = weighted_value / day_wt / year_wt
+        unweighted_cost = weighted_value / day_wt / year_wt / discount
         records.append((*ei, day_wt, unweighted_cost))
 
     res = pd.DataFrame.from_records(

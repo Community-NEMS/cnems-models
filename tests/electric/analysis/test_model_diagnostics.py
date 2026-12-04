@@ -14,9 +14,9 @@ from cnems.models.electricity.electricity_model import PowerModel
 from cnems.tools.analysis.model_diagnostics import breakdown_obj_terms
 from tests.electric.mini_model import add_gas_ct
 
-# (variable, coefficient, terms sharing it) for the mini model below, all weights 1, sorted by
-# descending coefficient as breakdown_obj_terms prints them
-_EXPECTED_ROWS = [
+# (variable, undiscounted coefficient, terms sharing it across both years) for the mini model
+# below, all weights 1
+_UNDISCOUNTED_ROWS = [
     ('unmet_load', 5.0e4, 16),  # the unmet load penalty, 2 regions x 2 years x 4 hours
     ('generation_total', 30.0, 16),  # Gas
     ('generation_total', 20.0, 16),  # GasCT
@@ -25,6 +25,17 @@ _EXPECTED_ROWS = [
     ('storage_inflow', 0.5, 32),  # half the Battery price, on inflow and outflow
     ('storage_level', 1.0e-11, 16),  # the storage level cost
 ]
+# Each coefficient carries its year's discount factor to the start of 2030, the first model year
+# (3%, end-of-year): 1/1.03 in 2030 and 1/1.03^2 in 2031, so every row splits in two by year.
+# Sorted by descending coefficient as breakdown_obj_terms prints them.
+_EXPECTED_ROWS = sorted(
+    (
+        (name, coefficient * factor, count // 2)
+        for name, coefficient, count in _UNDISCOUNTED_ROWS
+        for factor in (1.03**-1, 1.03**-2)
+    ),
+    key=lambda row: -row[1],
+)
 
 
 @pytest.fixture
@@ -65,8 +76,10 @@ def test_breakdown_obj_terms(diagnostics_model, capsys):
         else:
             rows.append((line.split()[0], float(line.split()[-1]), 1))
 
+    # coefficients print to 5 significant figures (.4e)
     assert rows == [
-        (name, pytest.approx(coefficient), count) for name, coefficient, count in _EXPECTED_ROWS
+        (name, pytest.approx(coefficient, rel=1e-4), count)
+        for name, coefficient, count in _EXPECTED_ROWS
     ]
 
 

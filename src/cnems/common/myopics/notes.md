@@ -111,3 +111,9 @@ MI[2] (reversion)               |–––––––x––––––––�
 
 MI[3]                                                                           |
 ```
+
+## Ledgering
+
+IOT run sequentially, we must feed the model sequential chunks of data.  So a data manager must:
+- Differentiate static/dynamic data
+- 

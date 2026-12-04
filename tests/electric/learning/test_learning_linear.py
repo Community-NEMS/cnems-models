@@ -20,6 +20,7 @@ import pytest
 from pyomo.common.numeric_types import value
 from tabulate import tabulate
 
+from cnems.common.accounting.cost_calculators import loan_cost
 from cnems.common.integrated_model_sequencer import IterationStatus
 from cnems.models.electricity.data_ingestor import PARAM_SOURCES
 from cnems.models.electricity.learning import (
@@ -297,10 +298,40 @@ def test_linear_learning_prices_builds_on_the_curve(learning_config_set):
         expected = value(model.capital_cost_initial[r, tech, step]) * multiplier
         assert value(model.capital_cost[r, tech, step, y]) == pytest.approx(expected, rel=1e-9)
 
-    # The expansion cost is about 1/3800 of the objective, so the objective's default tolerance
-    # would miss a change of a few dollars in it.  It is pinned on its own, tighter.
-    assert value(model.capacity_expansion_cost) == pytest.approx(2525039.4414830687, rel=1e-9)
-    assert value(model.total_cost) == pytest.approx(9513531839.477724)
+    # Each build's repriced overnight cost is financed at its vintage's discounted loan cost.
+    acct = common_config.accounting
+    financed = sum(
+        value(model.capacity_builds[r, tech, step, y])
+        * value(model.capital_cost[r, tech, step, y])
+        * loan_cost(
+            capacity=1.0,
+            capacity_cost=1.0,
+            loan_rate=acct.loan_rate,
+            loan_lifetime=acct.default_loan_life,
+            min_loan_payments=acct.min_loan_payments,
+            p_0=int(value(model.discount_base_year)),
+            p_e=max(model.year),
+            discount_rate=acct.discount_rate,
+            vintage=y,
+        )
+        for r, tech, step, y in model.capacity_build_index
+    )
+    assert value(model.capacity_expansion_cost) == pytest.approx(financed, rel=1e-9)
+
+    # The expansion cost is a small part of the objective, so the objective's default tolerance
+    # would miss a change of a few dollars in it.  It is pinned on its own, tighter.  Re-captured
+    # (2,525,039.44 -> 751,045.92) when builds were financed with the default accounting settings,
+    # and again (751,045.92 -> 870,668.07, x 1.03^5) when the discount base moved from 2025 to the
+    # first model year, 2030.  Re-captured 2026-12-04, same builds:  870,668.07 -> 583,070.90 when
+    # the default min_loan_payments fell from 5 to 1, then -> 472,686.64 when the default loan life
+    # rose from 20 to 30 years.
+    assert value(model.capacity_expansion_cost) == pytest.approx(472686.6378002905, rel=1e-9)
+    # Re-captured 2026-12-02, same builds throughout:  the base move above raised it by the
+    # expansion cost's rise (9511757845.96 -> 9511877468.10), then discounting the recurring terms
+    # by discount_factor_year lowered it 12.2% (-> 8351300967.42).  Re-captured 2026-12-04:  the two
+    # default-accounting changes above lowered it by exactly the expansion cost's fall
+    # (-> 8351013370.25 -> 8350902985.99).
+    assert value(model.total_cost) == pytest.approx(8350902985.988779)
 
 
 @pytest.mark.parametrize(

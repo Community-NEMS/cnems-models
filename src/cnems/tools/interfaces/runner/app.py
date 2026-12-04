@@ -91,6 +91,8 @@ app.layout = dbc.Container(
         html.H4('Edit Configuration Settings'),
         # dcc.Upload(id='upload-toml', children=html.Button('Upload TOML'), multiple=False),
         html.Div(id='config-editor'),
+        # the loaded [common.accounting] settings, which have no form fields, kept for the save
+        dcc.Store(id='loaded-accounting'),
         dbc.Button('Save Changes', id='save-toml-button', className='mt-2', disabled=False),
     ],
     fluid=True,
@@ -101,6 +103,7 @@ app.layout = dbc.Container(
 @app.callback(
     Output('config-editor', 'children'),
     Output('save-toml-button', 'disabled'),
+    Output('loaded-accounting', 'data'),
     Input('config-editor', 'id'),
     prevent_initial_call=False,
 )
@@ -112,15 +115,17 @@ def load_config_editor(_):
 
     Returns
     -------
-        list of Dash components for the config editor, and whether the Save button is disabled
+        list of Dash components for the config editor, whether the Save button is disabled, and
+        the loaded accounting settings (``None`` on a load error)
     """
     try:
         common_config, elec_config, _path = load_config()
     except Exception as exc:  # noqa: BLE001 - surface any config error in the UI
         logger.error('Failed to load configuration: %s', exc)
-        return [html.Div(f'Error loading configuration: {exc}', style={'color': 'red'})], True
+        return [html.Div(f'Error loading configuration: {exc}', style={'color': 'red'})], True, None
 
-    return build_config_form(common_config, elec_config), False
+    accounting = common_config.accounting.model_dump(mode='json')
+    return build_config_form(common_config, elec_config), False, accounting
 
 
 # Save the modified config as a combined JSON file
@@ -129,9 +134,10 @@ def load_config_editor(_):
     Input('save-toml-button', 'n_clicks'),
     State({'type': 'config-input', 'section': dash.ALL, 'field': dash.ALL}, 'value'),
     State({'type': 'config-input', 'section': dash.ALL, 'field': dash.ALL}, 'id'),
+    State('loaded-accounting', 'data'),
     prevent_initial_call=True,
 )
-def save_config_editor(n_clicks, input_values, input_ids):
+def save_config_editor(n_clicks, input_values, input_ids, accounting):
     """Validates the edited config form values and saves them as a combined JSON file.
 
     Parameters
@@ -142,6 +148,9 @@ def save_config_editor(n_clicks, input_values, input_ids):
         config values associated with components specified in the web app
     input_ids :
         config components associated with values specified in the web app
+    accounting :
+        the accounting settings loaded with the form, carried into the save since the form has
+        no fields for them; ``None`` leaves the defaults
 
     Returns
     -------
@@ -151,6 +160,8 @@ def save_config_editor(n_clicks, input_values, input_ids):
         return ''
 
     common_raw, elec_raw = parse_form_values(input_ids, input_values)
+    if accounting is not None:
+        common_raw['accounting'] = accounting
     try:
         save_configs(common_raw, elec_raw)
     except ConfigValidationError as exc:

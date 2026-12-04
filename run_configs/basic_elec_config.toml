@@ -16,12 +16,21 @@ temporal_resolution = "default"
 
 # Temporal resolution (annual)
 # list format, cannot be less than or greater than input data
-aggregate_years=false
-aggregate_start_year = 2023 # initial year to start aggregation from, iff aggregate_years is enabled, else ignored
-summary_years = [2025, 2030] # evaluation years / aggregation summary years (if selected)
+aggregate_start_year = 2023 # first year represented and the discount base year; required (before the first summary year) iff summary_years are not sequential
+summary_years = [2025, 2030] # evaluation years; gaps between them are aggregated onto the later year
 
 # strict validation will terminate the run on data validation errors and should normally = true
 strict_validation = true
+
+# Accounting settings (optional).  Omit the table to use the defaults shown; if given, every
+# field is required.  Rates are decimals, not percentages.
+# [common.accounting]
+# currency_base_year = 2025
+# default_loan_life = 30
+# default_tech_life = 30
+# loan_rate = 0.05
+# min_loan_payments = 1
+# discount_rate = 0.03
 
 [natural_gas]
 

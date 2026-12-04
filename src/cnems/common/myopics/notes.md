@@ -112,8 +112,30 @@ MI[2] (reversion)               |–––––––x––––––––�
 MI[3]                                                                           |
 ```
 
-## Ledgering
+## Ledgering ~ Inputs
 
 IOT run sequentially, we must feed the model sequential chunks of data.  So a data manager must:
 - Differentiate static/dynamic data
-- 
+- Hold the "starting" or initial data
+- Sequentially deliver the data for the summary years under analysis
+- Accept updates that modify the base data after successful iteration either via direct replacement
+  or layering
+
+## Ledgering ~ Outputs
+- Capture sequentially delivered outputs
+- Separate pure outputs from things needed to track state for next evolution
+- Coordinate the writing of those outputs to tables (when finalized)
+- Handle "reversions" when the process backs up a step by replacing previous data
+- Index data by summary year for revision access
+
+## Sequencing
+
+Models that are myopic-capable need:
+- Processing loop to walk through solves
+- Checks on solve status for each solve
+- Handling of `MyopicIndex` along the way
+- Handle interaction with the ledger for inputs/outputs
+- Logging or tracking signals emitted
+- Ability to handle external model signals?
+  - Could 1 model's failed solve induce reversion in another
+  - Minimally, the unafflicted model should likely stay "in stasis" until the afflicted model catches up

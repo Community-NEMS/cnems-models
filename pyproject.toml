@@ -172,6 +172,7 @@ python = "3.14.*"
 pyomo = '>=6.10'
 numpy = '>=2.0'
 highspy = '*'
+ipopt = '*'  # quadratic-over-linear supply costs with endogenous Q0 expansion
 ruff = '*'
 pytest = '*'
 pytest-xdist = '*'

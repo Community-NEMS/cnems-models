@@ -5,7 +5,8 @@ and shapes it into tables, nothing here builds or solves the model.
 
 The ``_extract_*`` helpers each return a tidy ``DataFrame`` for one result
 dimension (production, pipeline flows, prices, storage, regional balance);
-:func:`report` prints a summary of all five and optionally writes them as CSVs.
+:func:`report` prints the market summary and writes the tables, including capacity additions
+and their costs when supply expansion is enabled.
 
 Equation references of the form "NGMM Eq 7" cite EIA's *Natural Gas Market Module
 of NEMS: Model Documentation 2025*, not this code.
@@ -35,9 +36,8 @@ def _extract_production(m: NGModel) -> pd.DataFrame:
 
     The ``supply_source`` column is not purely a step label: alongside ``step1``..``step5``
     it carries ``lng_import`` (LNG imports, one row per international ``partner``) and
-    ``qmin_committed`` (the QMIN production floor, NGMM Eq 8). Those two are supply reaching the
-    region without coming off an elastic step, which is why the column is named for the source
-    rather than for the step.
+    ``qmin_committed`` (the QMIN production floor, NGMM Eq 8). In the linear formulation,
+    ``expansion_production`` gives the separate dispatch and its variable operating price.
     """
     rows = []
     lng_import_partners = partners_by_region(m.lng_import_pairs)
@@ -81,6 +81,16 @@ def _extract_production(m: NGModel) -> pd.DataFrame:
                         'year': y,
                         'production_bcf': qmin,
                         'cost_per_mmbtu': value(m.p_base[r, 1, y]),
+                    }
+                )
+            if m.linear_expansion_enabled:
+                rows.append(
+                    {
+                        'region': r,
+                        'supply_source': 'expansion_production',
+                        'year': y,
+                        'production_bcf': value(m.expansion_production[r, y]),
+                        'cost_per_mmbtu': value(m.expansion_operating_price),
                     }
                 )
     return pd.DataFrame(rows)
@@ -136,10 +146,35 @@ def _extract_prices(m: NGModel) -> pd.DataFrame:
         for y in m.year:
             try:
                 dual_val = m.dual[m.demand_balance[r, y]]
-                price = abs(dual_val) / value(m.bcf_to_mmbtu)
+                price = abs(dual_val) / value(m.bcf_to_mmbtu * m.year_cost_weight[y])
             except KeyError:
                 price = float('nan')
             rows.append({'region': r, 'year': y, 'gas_price_per_mmbtu': price})
+    return pd.DataFrame(rows)
+
+
+def _extract_expansion(m: NGModel) -> pd.DataFrame:
+    """Report annual builds, capacity in service and payments in annual and objective dollars."""
+    rows = []
+    for (r, y), build in m.capacity_expansion.items():
+        annual_cost = value(m.annual_expansion_cost[r, y])
+        weight = value(m.year_cost_weight[y])
+        row = {
+            'region': r,
+            'year': y,
+            'base_q0_bcf_per_year': value(m.q0[r, y]),
+            'added_bcf_per_year': value(build),
+            'in_service_bcf_per_year': value(m.expansion_in_service[r, y]),
+            'effective_q0_bcf_per_year': value(m.effective_q0[r, y]),
+            'annual_capacity_cost_usd': annual_cost,
+            'pv_capacity_cost_usd': annual_cost * weight,
+        }
+        if m.linear_expansion_enabled:
+            operating_cost = value(m.annual_expansion_operating_cost[r, y])
+            row['expansion_production_bcf_per_year'] = value(m.expansion_production[r, y])
+            row['annual_expansion_operating_cost_usd'] = operating_cost
+            row['pv_expansion_operating_cost_usd'] = operating_cost * weight
+        rows.append(row)
     return pd.DataFrame(rows)
 
 
@@ -183,8 +218,7 @@ def _extract_balance(m: NGModel) -> pd.DataFrame:
     rows = []
     for r in m.region_analyze:
         for y in m.year:
-            # Use the production_total Expression (QMIN floor + step sum, NGMM Eq 8) rather
-            # than summing the input cost tiers, which are not a model quantity.
+            # Domestic production includes dispatch from any linear expansion block.
             prod_total = value(m.production_total[r, y])
             lng_imp = value(m.lng_import_total[r, y])
             # Use precomputed adjacency instead of full arc scan
@@ -287,4 +321,6 @@ def report(m: NGModel, output_dir: Path | None = None) -> None:
         results_prices.to_csv(output_dir / 'ng_prices.csv', index=False)
         results_storage.to_csv(output_dir / 'ng_storage.csv', index=False)
         results_balance.to_csv(output_dir / 'ng_regional_balance.csv', index=False)
+        if m.expansion_enabled:
+            _extract_expansion(m).to_csv(output_dir / 'ng_capacity_expansion.csv', index=False)
         print(f'  Output CSVs written to: {output_dir}')

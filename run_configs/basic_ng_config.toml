@@ -23,3 +23,10 @@ summary_years = [2025, 2030, 2035, 2040, 2045, 2050] # evaluation years
 
 input_path = 'input/natural_gas'
 # region_filter = ...  # commented out for no filter == all regions
+capacity_formulation = 'fixed_q0'  # fixed_q0, linear or qshift
+# Trial prices for switching this run to either expansion formulation.
+qshift_cost_per_mmbtu = 0.10
+
+[natural_gas.linear_expansion]
+capacity_cost_per_mmbtu = 0.10
+operating_cost_per_mmbtu = 3.00

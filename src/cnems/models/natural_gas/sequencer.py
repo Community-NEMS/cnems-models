@@ -6,9 +6,11 @@ Contact:  jeff@westernspark.us
 Created on:  8/14/26
 """
 
+import argparse
 import logging
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 from pyomo.common.numeric_types import value
@@ -26,6 +28,7 @@ from cnems.definitions import PROJECT_ROOT
 from cnems.models.natural_gas.constants import UNSERVED_PENALTY_TOL
 from cnems.models.natural_gas.data import NGData, load_all
 from cnems.models.natural_gas.data_validation import validate_all
+from cnems.models.natural_gas.formulations import FORMULATIONS
 from cnems.models.natural_gas.ng_config import NGConfig
 from cnems.models.natural_gas.ng_model import NGModel
 from cnems.models.natural_gas.postprocessor import report
@@ -108,7 +111,7 @@ class NGSequencer(IntegratedModelSequencer[NGModel, NGConfig, NGData]):
         Parameters
         ----------
         common_config : CommonConfig
-            The ``[common]`` settings.  Only ``mode`` and ``summary_years`` are read.
+            Run mode, model years, validation and accounting settings.
         model_config : NGConfig
             The ``[natural_gas]`` settings.
         update_packages : Sequence[UpdatePackage], optional
@@ -142,7 +145,11 @@ class NGSequencer(IntegratedModelSequencer[NGModel, NGConfig, NGData]):
         self._reader.read(update_packages, data)
 
         logger.info('Validating input data')
-        validate_all(data, strict=common_config.strict_validation)
+        validate_all(
+            data,
+            strict=common_config.strict_validation,
+            qshift_enabled=FORMULATIONS[model_config.selected_formulation].shifts_q0,
+        )
 
         self._model = NGModel(model_data=data, common_config=common_config, ng_config=model_config)
         # a solver holds the model it last solved, so a new model needs a new one
@@ -173,7 +180,7 @@ class NGSequencer(IntegratedModelSequencer[NGModel, NGConfig, NGData]):
         return self.model
 
     def _select_solver(self, solver_name: str | None) -> tuple[Any, str | None]:
-        """Probe for a convex-QP-capable solver and set its options.
+        """Choose a solver for the fixed-anchor QP or the Qshift quadratic constraints.
 
         Parameters
         ----------
@@ -191,7 +198,11 @@ class NGSequencer(IntegratedModelSequencer[NGModel, NGConfig, NGData]):
         RuntimeError
             If no candidate solver is available.
         """
-        if solver_name is None:
+        if self.model.qshift_enabled and solver_name in {'highs', 'appsi_highs'}:
+            raise ValueError('Qshift has quadratic constraints. Use solver_name="ipopt".')
+        if self.model.qshift_enabled and solver_name is None:
+            candidates = ['ipopt']
+        elif solver_name is None:
             # Ordering:
             #   1-3. the Gurobi bindings, which lead purely for speed -- in-memory
             #        appsi_gurobi first (no LP-file I/O), then gurobi_direct, then the classic
@@ -201,8 +212,7 @@ class NGSequencer(IntegratedModelSequencer[NGModel, NGConfig, NGData]):
             #        select_solver() hands the electricity path), which builds a Hessian and
             #        solves a convex QP, so a Gurobi-free env still solves, less robustly than
             #        Gurobi on this model (see the docstring).
-            #   5.   'ipopt': an interior-point NLP solver, not a project dependency, so it is
-            #        reached only when neither of the above is installed.
+            #   5.   'ipopt': interior-point NLP solver, also used for Qshift.
             #
             # 'appsi_highs' is deliberately NOT a candidate: it calls
             # generate_standard_repn(quadratic=False) internally and so raises DegreeError on any
@@ -242,11 +252,14 @@ class NGSequencer(IntegratedModelSequencer[NGModel, NGConfig, NGData]):
             opt.options['Method'] = 2  # barrier (default for QP, explicit for safety)
             opt.options['QCPDual'] = 1  # request meaningful duals on the QCP
             opt.options['BarConvTol'] = 1e-6
+        elif chosen == 'ipopt':
+            # Relaxing the lower bound on unserved gas can collect the penalty as revenue.
+            opt.options['bound_relax_factor'] = 0
 
         return opt, chosen
 
     def solve_model(self, **kwargs) -> tuple[ModelType, IterationStatus]:
-        """Solve the built model, a convex QP, and report how the solve terminated.
+        """Solve the built model and report how the solve terminated.
 
         Solves ``self.model``, so ``build_model()`` must have been called first.  The NGMM-aligned
         QP rewrite needs a convex-QP-capable solver, which rules out the ``select_solver()`` default
@@ -280,7 +293,7 @@ class NGSequencer(IntegratedModelSequencer[NGModel, NGConfig, NGData]):
 
         Notes
         -----
-        Left to itself, the method takes the first available of, in order::
+        The fixed-anchor model, including linear expansion, takes the first available of, in order::
 
             appsi_gurobi, gurobi_direct, gurobi, highs, ipopt
 
@@ -293,12 +306,8 @@ class NGSequencer(IntegratedModelSequencer[NGModel, NGConfig, NGData]):
         ``generate_standard_repn(quadratic=False)`` internally and so raises ``DegreeError`` on
         this model's quadratic objective (still true in pyomo 6.10.1).
 
-        ``ipopt`` comes last.  It is an interior-point solver for nonlinear programs and not a
-        dependency of this project (the electricity model's nonlinear learning uses it too), so
-        the probe reaches it only when neither Gurobi nor HiGHS is present; force it with
-        ``solver_name='ipopt'``.  It solves the cases HiGHS fails, and on the test configuration
-        its prices through ``NGModel.poll_gas_price`` match HiGHS's to within 1e-6 $/MMBtu, at
-        about three times the solve time.
+        The Qshift model defaults to ``ipopt``, which handles its quadratic constraints and
+        returns the market-balance duals used by the coupling interface.
 
         Gurobi is additionally pinned to the barrier method with duals requested and
         ``BarConvTol`` at 1e-6; HiGHS detects the QP and picks an interior-point method itself.
@@ -315,7 +324,7 @@ class NGSequencer(IntegratedModelSequencer[NGModel, NGConfig, NGData]):
             self._opt, self._solver_name = self._select_solver(solver_name)
         opt, chosen = self._opt, self._solver_name
 
-        logger.info('C-NGMM: solving with %s (QP) …', chosen)
+        logger.info('C-NGMM: solving with %s …', chosen)
         # No tee= here, so the solver's own output is not shown, and `results` is used for the
         # termination check below and then discarded rather than returned.  load_solutions=False
         # keeps that check reachable:  'highs' raises from inside solve() when asked to load a
@@ -374,8 +383,8 @@ class NGSequencer(IntegratedModelSequencer[NGModel, NGConfig, NGData]):
     def full_postprocess(self, **kwargs):
         """Write the result CSVs for the solved model.
 
-        Extracts production, pipeline flows, prices, storage and the regional balance, and
-        writes them to ``<output_folder>/natural_gas/``. ``report`` derives the
+        Writes production, flows, prices, storage, the regional balance and any investments
+        to ``<output_folder>/natural_gas/``. ``report`` derives the
         tables itself, so this does not depend on the extraction calls commented out in
         ``solve_model``.
         """
@@ -390,22 +399,37 @@ class NGSequencer(IntegratedModelSequencer[NGModel, NGConfig, NGData]):
         return value(self.model.total_cost)
 
 
-if __name__ == '__main__':
-    logger.info('Trial run from sequencer')
-    config_path = PROJECT_ROOT / 'run_configs/basic_ng_config.toml'
-    common_config, remainder = parse_config_file(config_path)
+def main() -> None:
+    """Run one standalone formulation with optional config and solver overrides."""
+    parser = argparse.ArgumentParser(description='Run a standalone natural gas formulation.')
+    parser.add_argument(
+        'config', nargs='?', type=Path, default=PROJECT_ROOT / 'run_configs/basic_ng_config.toml'
+    )
+    parser.add_argument(
+        '--formulation', choices=FORMULATIONS, help='Override capacity_formulation.'
+    )
+    parser.add_argument('--solver', help='Use this Pyomo solver, e.g. highs or ipopt.')
+    args = parser.parse_args()
+    common_config, remainder = parse_config_file(args.config)
+    settings = remainder['natural_gas']
+    if args.formulation is not None:
+        settings['capacity_formulation'] = args.formulation
+        common_config.scenario_name = f'{common_config.scenario_name}_{args.formulation}'
+    ng_config = NGConfig(**settings)
     common_config.make_scenario_dir()
     setup_control_loop_logging(common_config.output_folder / 'run.log')
-    ng_config = NGConfig(**remainder.pop('natural_gas'))
     sequencer = NGSequencer()
-    sequencer.build_model(common_config, ng_config)
-    _, status = sequencer.solve_model()
+    result = sequencer.full_run(common_config, ng_config, solver_name=args.solver)
+    logger.info('Build %.3f s, solve %.3f s', result.timings['build'], result.timings['solve'])
 
-    if status is IterationStatus.ERROR:
-        logger.error('C-NGMM: solve failed with status %s, no results written', status)
+    if result.status is IterationStatus.ERROR:
+        logger.error('C-NGMM: solve failed with status %s, no results written', result.status)
         sys.exit(1)
 
-    logger.info('Solved with status: %s', status)
-    obj_value = sequencer.get_objective_value()
-    logger.info('Objective value: %0.2f', obj_value)
+    logger.info('Solved with status: %s', result.status)
+    logger.info('Objective value: %0.2f', result.objective_value)
     sequencer.full_postprocess()
+
+
+if __name__ == '__main__':
+    main()

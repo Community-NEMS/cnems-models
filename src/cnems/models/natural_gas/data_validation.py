@@ -25,12 +25,13 @@ from itertools import pairwise
 from typing import cast
 
 from cnems.common.exceptions import DataValidationError
+from cnems.models.natural_gas.constants import ZERO_CAPACITY_P0
 from cnems.models.natural_gas.data import NGData
 
 logger = logging.getLogger(__name__)
 
 
-def validate_all(data: NGData, strict: bool = True) -> None:
+def validate_all(data: NGData, strict: bool = True, *, qshift_enabled: bool = False) -> None:
     """Run all validations on the loaded natural gas data.
 
     Every validation is run so that a single pass reports all problems before halting.
@@ -41,6 +42,8 @@ def validate_all(data: NGData, strict: bool = True) -> None:
         Loaded data from ``load_all``, after any inbound update packages are applied.
     strict : bool
         True => raise on validation failure; False => log it and continue.
+    qshift_enabled : bool
+        Require usable price anchors even where starting capacity is zero.
 
     Raises
     ------
@@ -55,7 +58,11 @@ def validate_all(data: NGData, strict: bool = True) -> None:
         data['qp_scalars']['supply_curve_qmin_fraction'], supply_shape['crv_below']
     )
     all_valid &= validate_supply_anchors(
-        data['supply_cost_tiers'], data['supply_anchors'], data['regions_analyze'], data['years']
+        data['supply_cost_tiers'],
+        data['supply_anchors'],
+        data['regions_analyze'],
+        data['years'],
+        qshift_enabled=qshift_enabled,
     )
     all_valid &= validate_tariff_curve_shape(data['tariff_curve_shape'])
     all_valid &= validate_pipeline_arcs(data['pipeline_arcs'])
@@ -163,16 +170,15 @@ def validate_supply_anchors(
     anchors: dict[tuple[str, int], tuple[float, float]],
     regions: Sequence[str],
     years: Sequence[int],
+    *,
+    qshift_enabled: bool = False,
 ) -> bool:
     """Validate the supply anchor (Q0, P0) for every analysis region and year.
 
-    Q0 is the summed tier capacity times ``q0_mult``, and P0 the capacity-weighted tier cost times
-    ``p0_mult``.  Q0 = 0 is allowed, and is how a region with no production is expressed:  the
-    model gives its supply segments zero width and (0, 0) cost coefficients.  A negative or
-    non-finite tier capacity or Q0 is not.  P0 must be positive wherever Q0 > 0, or the curve
-    prices at zero; with Q0 = 0 the model ignores the tier costs (P0 falls back to 3.0), so P0 is
-    not checked.  A region with no tiers at all is flagged too:  that is more likely an omission
-    than a deliberate zero, and the model build would fail on it.
+    Q0 is the summed tier capacity times ``q0_mult``. P0 is the capacity-weighted tier cost
+    times ``p0_mult``, with a base price of 3.0 when every tier has zero capacity. Q0 and
+    the tier capacities must be finite and nonnegative. A finite positive P0 is required
+    wherever baseline or endogenous capacity can supply gas. Every region needs tier inputs.
 
     Parameters
     ----------
@@ -185,12 +191,14 @@ def validate_supply_anchors(
         Analysis regions.
     years : Sequence[int]
         Model years.
+    qshift_enabled : bool
+        Whether production can expand from a zero baseline at its regional P0.
 
     Returns
     -------
     bool
         True if every region has tiers, every tier capacity is finite and >= 0, and every year
-        has a finite Q0 >= 0 and, where Q0 > 0, a positive P0.  Each failure is logged as an
+        has a finite Q0 >= 0 and a positive P0 wherever it can produce. Each failure is logged as an
         error.
     """
     valid = True
@@ -208,7 +216,9 @@ def validate_supply_anchors(
             )
             continue
         total_q = sum(cap for cap, _ in tiers)
-        weighted_p = sum(cap * cost for cap, cost in tiers) / total_q if total_q > 0 else 0.0
+        weighted_p = (
+            sum(cap * cost for cap, cost in tiers) / total_q if total_q > 0 else ZERO_CAPACITY_P0
+        )
         for y in years:
             q0_mult, p0_mult = anchors.get((r, y), (1.0, 1.0))
             q0, p0 = total_q * q0_mult, weighted_p * p0_mult
@@ -217,7 +227,7 @@ def validate_supply_anchors(
                 logger.error(
                     'Supply anchor Q0 for (%s, %d) is %s; must be finite and >= 0', r, y, q0
                 )
-            elif q0 > 0.0 and not (math.isfinite(p0) and p0 > 0.0):
+            elif (q0 > 0.0 or qshift_enabled) and not (math.isfinite(p0) and p0 > 0.0):
                 valid = False
                 logger.error('Supply anchor P0 for (%s, %d) is %s; must be > 0', r, y, p0)
     return valid

@@ -38,7 +38,7 @@ entry per region-year than a variable indexed k.
 
 | Symbol | Code | Description | Units |
 |---|---|---|---|
-| Q0 | `Q0[r,y]` | expected production anchor | Bcf/yr |
+| Q0 | `q0[r,y]` | base production anchor from inputs or an HSM update | Bcf/yr |
 | P0 | `P0[r,y]` | expected supply price at Q0 | $/MMBtu |
 | QBASE | `QBASE[r,k′,y]` | supply-curve quantity breakpoints | Bcf/yr |
 | PBASE | `PBASE[r,k′,y]` | supply-curve price breakpoints | $/MMBtu |
@@ -65,6 +65,9 @@ All are non-negative.
 | Symbol | Code | Description | Units |
 |---|---|---|---|
 | q | `sstep[r,k,y]` | production on supply segment *k* | Bcf/yr |
+| E | `capacity_expansion[r,y]` | supply capacity added in the period | Bcf/yr |
+| K | `expansion_in_service[r,y]` | cumulative additions available in the period | Bcf/yr |
+| QNEW | `expansion_production[r,y]` | production from the fixed-Q0 linear expansion block | Bcf/yr |
 | f | `tar_step[o,d,j,y]` | pipeline flow on tariff segment *j* | Bcf/yr |
 | x | `lng_export_step[r,ι,m,y]` | LNG exports on demand segment *m* | Bcf/yr |
 | i | `lng_import[r,ι,y]` | LNG imports | Bcf/yr |
@@ -78,7 +81,7 @@ All are non-negative.
 Each collapses a segment index, which is why segment symbols do not appear in the market balance:
 
 ```
-production_total[r,y]     = q_min[r,y] + Σ_k  sstep[r,k,y]
+production_total[r,y]     = q_min[r,y] + Σ_k sstep[r,k,y] + QNEW[r,y]  (QNEW in linear mode only)
 pipe_flow[o,d,y]          = Σ_j  tar_step[o,d,j,y]
 lng_export_demand[r,y]    = Σ_ι Σ_m  lng_export_step[r,ι,m,y]   (zero for a region with no pair)
 lng_import_total[r,y]     = Σ_ι  lng_import[r,ι,y]
@@ -120,9 +123,8 @@ C_stor  = Σ_r Σ_y  θ · stor_inject[r,y] · β
 S_lng   = Σ_(r,ι) Σ_y Σ_m ( PLNG[r,ι,m,y]·x + ½ π_m·x² ) · β     π_m = LNG demand slope
 ```
 
-`C_qmin` charges the committed floor QMIN, which `production_total` adds to the step volumes,
-at the curve's lowest price. It is a constant in any one solve, so it moves no quantity or
-price; it is there so that `total_cost` reports the full producer cost.
+`C_qmin` charges the committed floor at the curve's lowest price. This cost increases
+with the floor when the model expands Q0.
 
 `S_lng` enters with a negative sign because the LNG export demand curve slopes downward and the
 area beneath it is consumer surplus. A zero-width segment would divide by zero in its slope. On the
@@ -229,8 +231,8 @@ is what makes NGMM Eq 8, `PROD = Σ SSTEP + QMIN`, hold for `production_total`. 
 product, `Q0 · (1−c⁻₁)(1−c⁻₂)(1−c⁻₃)` (0.565·Q0 with the defaults), would put the curve's origin
 somewhere else. Only the quantity is replaced: `PBASE_1` keeps its cumulative-product value, so
 segment 1 runs from `QMIN` up to `QBASE_2` with its usual price at the lower end.
-`_supply_qbase_at()` in `ng_model.py` applies this rule at build time and in
-`update_supply_capacity()`.
+`_supply_qbase_at()` supplies the breakpoint factors. Quantity breakpoints follow changes in
+both the input anchor and capacity in service.
 
 Prices follow from the elasticity definition. With ε = (dQ/Q)/(dP/P), a volume change of CRV
 implies a price change of CRV/ε, so:
@@ -248,6 +250,84 @@ PBASE_k = P0 · ∏ ( 1 ± CRV_k / ELAS_k )
 
 Elasticities decline across segments (0.8 → 0.2), so the curve steepens as production rises above
 the anchor, supply becomes progressively harder to expand.
+
+### Endogenous Q0 expansion
+
+Set `capacity_formulation = "qshift"` and `qshift_cost_per_mmbtu` under `[natural_gas]`.
+C-NGMM jointly chooses
+additions, production, transport, storage and trade. Each addition enters service in the first
+calendar year represented by its summary year and stays available through the horizon. For each
+region and period, the shifted production anchor and breakpoints are
+
+```text
+K[y] = K[previous period] + E[y]       K before the first period = 0
+A[y] = Q0[y] + K[y]                   E[y] ≥ 0
+QBASE[k,y] = a[k] · A[y]              a[1] = f_min
+W[k,y] = (a[k+1] − a[k]) · A[y]       0 ≤ q[k,y] ≤ W[k,y]
+```
+
+The factors `a[k]` come from the six quantity breakpoints above. The price breakpoints
+still follow the input P0. The annual cost of a step is its exact area under the shifted curve,
+`β · (PBASE[k] · q + ½ · ΔPBASE[k] · q² / W)`. Ipopt solves an equivalent formulation
+with a nonnegative variable `z` and the constraint `q² ≤ W · z`. Minimization gives
+`z = q²/W` at positive width. At zero width both the volume and its minimum cost are zero.
+This allows investment in a region whose base Q0 is zero.
+
+The annual capacity payment in each region is `β · qshift_cost_per_mmbtu · K[r,y]`.
+Including the existing gas-market terms, the model minimizes
+
+```text
+Σ_y w[y] · (C_prod[y] + C_qmin[y] + C_gath[y] + C_lngimp[y] + C_trans[y]
+            + C_stor[y] + C_unserved[y] − S_lng[y] + β · qshift_cost_per_mmbtu · Σ_r K[r,y])
+```
+
+The example uses an
+illustrative **$1.00 per MMBtu of annual capacity in service**, or $1,036,000 per year
+for each additional Bcf/year at the shipped heat content. The price is already annualized.
+The objective uses the shared `discount_factor` and `[common.accounting].discount_rate`
+on every year's capacity payment, operating costs, shortage penalty and LNG surplus.
+The period weight sums the end-of-year discount factors over the calendar years represented
+by the period. This gives comparable present values across builds and operations. Reported
+gas prices divide the balance duals by the period weight and β to recover $/MMBtu.
+
+`run_configs/qshift_ng_config.toml` runs the six-period example. Its
+`natural_gas/ng_capacity_expansion.csv` reports base Q0, new additions, capacity in service,
+effective Q0, the annual payment and its present value over the period. For a fixed-Q0
+comparison on the same financial basis, set `capacity_formulation = "fixed_q0"` and
+`discount_fixed_q0 = true`. Existing fixed-Q0 configurations sum one annual cost per summary year.
+
+### Linear supply expansion with fixed Q0
+
+`run_configs/linear_expansion_ng_config.toml` selects `capacity_formulation = "linear"`
+and uses the input Q0 and P0 for each region and year.
+Its production floor, step limits and step cost curves are independent of investment.
+The optimizer can also build and dispatch a separate source of gas. In each region,
+
+```text
+K[y] = K[previous period] + E[y]                     E[y] ≥ 0, initial K = 0
+0 ≤ QNEW[y] ≤ K[y]
+production_total[y] = QMIN[y] + Σ_k sstep[k,y] + QNEW[y]
+annual capacity payment = β · CAPX · K[y]
+annual operating cost of new production = β · OPX · QNEW[y]
+```
+
+Both payments enter the same discounted objective as the other gas-market terms. New production
+pays the regional gathering charge and enters the balance with the same losses as existing
+production. A later period can leave capacity idle and still owes the annual capacity payment.
+All added terms and constraints are linear. The existing supply, tariff and LNG curves give
+the combined problem a quadratic objective, so both HiGHS and Ipopt can solve it.
+
+Set the two uniform prices under `[natural_gas.linear_expansion]`. The example uses
+`capacity_cost_per_mmbtu = 0.10` per MMBtu of annual capacity and
+`operating_cost_per_mmbtu = 3.00` per MMBtu produced, both illustrative.
+`ng_production.csv` identifies the new supply as `expansion_production`.
+`ng_capacity_expansion.csv` reports its output, annual operating payments and present values
+alongside the capacity additions and payments.
+
+This example includes prices for both expansion formulations and applies the same discounting
+when switched to the fixed-Q0 baseline. Set `capacity_formulation` to `fixed_q0`, `linear`
+or `qshift` to run any one version through the standalone or integrated gas model.
+For a one-run override, use `pixi run ng run_configs/linear_expansion_ng_config.toml --formulation qshift`.
 
 ### Price formation
 
@@ -282,7 +362,7 @@ A result with unserved demand is a shortfall, not a cleared market. `NGSequencer
 returns `PENALTY` for it, so a coupled run still sends its update packages but cannot stop on it.
 It logs a warning naming every region-year short by more than 0.01 Bcf, and
 `ng_regional_balance.csv` carries both slacks as `unserved_bcf` and `slack_demand_bcf`. Check one of
-them before reading prices from a run that may have been pushed past what the network can deliver. Once capacity expansion is implemented in C-NGMM and the model is calibrated, we can aim for both of these to not have an impact on projections.
+them before reading prices from a run that may have been pushed past what the network can deliver.
 
 ---
 
@@ -442,8 +522,8 @@ The `strict_validation` switch in the `[common]` section of the run configuratio
   below `QBASE_2` for supply segment 1 to have positive width.
 - **Supply anchors** (`validate_supply_anchors`) — for every analysis region and year, the anchor
   Q0 (summed tier capacity × `q0_mult`) must be finite and ≥ 0, and so must every tier capacity.
-  Q0 = 0 is allowed: it is how a region with no production is expressed (see below). Where Q0 > 0,
-  P0 (capacity-weighted tier cost × `p0_mult`) must be positive, or the curve prices at zero. An
+  Q0 = 0 represents a region with no base production. A positive finite P0 is required where
+  Q0 > 0 and in every expandable region-year. An
   analysis region with no supply cost tiers is flagged, since omission is more likely a mistake
   than a deliberate zero.
 - **Tariff-curve shape** (`validate_tariff_curve_shape`) — `util_break` must start at or above zero
@@ -464,12 +544,10 @@ can fail the strictly-increasing checks.
 
 ### Regions with no production
 
-To model a region that produces no gas, keep its rows in `ng_supply_cost_tiers.csv` and set every
-`capacity_bcf` to 0 (or set `q0_mult` to 0 in `ng_supply_anchors.csv` for chosen years). Q0 is then
-0, every supply segment has zero width and (0, 0) cost coefficients, and the region's demand is met
-by imports. P0 falls back to 3.0 (× `p0_mult`), which only matters if a later
-`update_supply_capacity` call gives the region capacity again. Do not omit the region from the
-file: validation rejects that, and with validation off the build raises a `ValueError` naming it.
+To specify zero base production, keep the region's rows in `ng_supply_cost_tiers.csv` and set
+every `capacity_bcf` to 0, or set `q0_mult` to 0 for selected years. With fixed Q0 a zero anchor
+closes all its supply steps. With Qshift, expansion opens those same steps. When all tier
+capacities are zero, the base P0 is $3.00/MMBtu times `p0_mult`.
 
 ### Checks in the update methods
 
@@ -521,20 +599,19 @@ for calibration.
 | `poll_gas_price` | out | regional prices, the balance duals, $/MMBtu |
 | `poll_total_gas_demand` | out | total demand by region-year |
 
-Because the model is a QP it carries no simplex basis, so a warm start is solution values plus
-coupling parameters rather than a basis.
+The sequencer retains the selected solver across updates to a built model.
 
 
 ## Requirements
 
 Declared in `pyproject.toml` and managed with pixi, `pixi install` is all that is needed.
 Python 3.14, pyomo ≥ 6.10 (the floor for a QP-capable HiGHS interface), pandas, numpy, and
-highspy. No commercial solver is required.
+highspy and Ipopt.
 
 ## How this differs from NGMM in NEMS
 
-While the overall market economics are similar, the network topology and the
-endogenous capacity decisions are not represented yet. The difference is beyond seasonality and regionality.
+The models share a market-clearing objective. C-NGMM aggregates the gas network by region
+and models supply expansion by shifting regional production curves.
 
 Comparisons below are against *The Natural Gas Market Module of the National Energy Modeling
 System*, AEO2025 documentation, July 2025. Equation numbers are NGMM's.
@@ -550,13 +627,13 @@ for term it is the same expression this model minimizes the negative of:
 | Pipeline tariff area | trapezoid area under the tariff curve | identical |
 | Gathering charge | `Σ P_gath · FLOWS2H` | identical, on production |
 | LNG export demand area | `Σ PLNG·LNG + ½·LNG²·(ΔPLNG/ΔQLNG)` | identical |
-| Committed production QMIN | not in Eq 7 | added, a constant |
+| Committed production QMIN | not in Eq 7 | baseline floor cost plus the cost of any increase in the floor |
+| Annual supply expansion payment | not in Eq 7 | annualized cost on cumulative Q0 additions |
 | Storage operating cost | not in Eq 7 | **added** |
 | LNG import cost | not in Eq 7, imports are exogenous | **added** |
 
 The two quadratic surplus integrals are algebraically the same expression.
-The three extra terms are additions on this side: the two operating costs are linear, and the
-QMIN charge is a constant that changes the objective's value but no solution.
+With Qshift, both the floor cost and the capacity payment enter the investment decision.
 
 ### The supply curve, same structure
 
@@ -636,7 +713,7 @@ Remaining constraint correspondence:
 | Demand regions | Lower 48 at state level | 9 census divisions |
 | Flow network | 11 flow regions over state-level nodes | 9 census divisions |
 | Electric-power interface | 16 NNGEMM regions × 3 seasons | 9 census divisions, annual |
-| Solver | CPLEX | any convex-QP solver via Pyomo |
+| Solver | CPLEX | QP solver for fixed Q0, Ipopt for Qshift |
 
 ### Summary
 
@@ -645,12 +722,13 @@ Remaining constraint correspondence:
 | Objective function | **Same formulation**, plus two linear cost terms |
 | Supply curve | **Same structure**; one aggregate curve per region instead of NA/AD split |
 | Network topology | **Different**, one layer instead of three |
-| Capacity expansion, LNG builds, delivered prices | **Absent** |
+| Supply capacity expansion | Cumulative Q0 shift or dispatchable linear additions alongside fixed Q0 |
+| Pipeline capacity expansion, LNG builds, delivered prices | **Absent** |
 | Storage | Same variables, annual rather than seasonal |
 | Seasonality, regionality | Coarser |
 
 So a fair description is that this is a faithful reduced-form implementation of NGMM's market-clearing
-economics on a collapsed network, at coarser resolution, without the endogenous capacity and
+economics on a collapsed network, at coarser resolution, without the pipeline capacity and
 delivered-price blocks. It is not a substitute for NGMM, and questions that depend on monthly or
-state-level resolution, on capacity expansion, on delivered end-use price formation, or on Mexican
+state-level resolution, on pipeline capacity expansion, on delivered end-use price formation, or on Mexican
 or Alaskan volumes are outside what it can answer.

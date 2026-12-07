@@ -1,0 +1,22 @@
+[common]
+mode = "standalone"
+models_to_run = ["natural_gas"]
+common_data_path = "input/common"
+residential_data_path = "input/residential"
+output_path = "output"
+scenario_name = "ng_linear_expansion"
+temporal_resolution = "default"
+aggregate_start_year = 2023
+summary_years = [2025, 2030, 2035, 2040, 2045, 2050]
+
+[natural_gas]
+input_path = "input/natural_gas"
+capacity_formulation = "linear"
+# These settings give all three formulations the same accounting and capacity price when switched.
+discount_fixed_q0 = true
+qshift_cost_per_mmbtu = 0.10
+
+[natural_gas.linear_expansion]
+# Illustrative annual payment per MMBtu of capacity, and variable cost per MMBtu produced.
+capacity_cost_per_mmbtu = 0.10
+operating_cost_per_mmbtu = 3.00

@@ -10,12 +10,20 @@ import tomllib
 from logging import getLogger
 from pathlib import Path
 
-from pydantic import ValidationError, model_validator
+from pydantic import Field, ValidationError, model_validator
 
 from cnems.common.common_config import ModelConfig
 from cnems.definitions import PROJECT_ROOT
+from cnems.models.natural_gas.formulations import FORMULATIONS
 
 logger = getLogger(__name__)
+
+
+class LinearExpansionConfig(ModelConfig):
+    """Prices for a dispatchable supply block with a fixed Q0 on the existing curve."""
+
+    capacity_cost_per_mmbtu: float = Field(ge=0, allow_inf_nan=False)
+    operating_cost_per_mmbtu: float = Field(ge=0, allow_inf_nan=False)
 
 
 class NGConfig(ModelConfig):
@@ -23,6 +31,53 @@ class NGConfig(ModelConfig):
 
     input_path: Path
     region_filter: list[str] | None = None
+    capacity_formulation: str | None = Field(
+        default=None,
+        description='Supply formulation. Older configs select it by their price inputs.',
+    )
+    qshift_cost_per_mmbtu: float | None = Field(
+        default=None,
+        ge=0,
+        allow_inf_nan=False,
+        description='Annualized cost per MMBtu of added annual capacity in the Qshift formulation.',
+    )
+    linear_expansion: LinearExpansionConfig | None = None
+    discount_fixed_q0: bool = Field(
+        default=False,
+        description='Apply the expansion models’ period weights and discounting to a no-build run.',
+    )
+
+    @property
+    def selected_formulation(self) -> str:
+        """Resolve the explicit switch, or infer the mode for a legacy configuration."""
+        if self.capacity_formulation is not None:
+            return self.capacity_formulation
+        if self.linear_expansion is not None:
+            return 'linear'
+        return 'qshift' if self.qshift_cost_per_mmbtu is not None else 'fixed_q0'
+
+    @model_validator(mode='after')
+    def check_expansion_choice(self) -> NGConfig:
+        """Require prices for the selected version and allow other versions' trial prices."""
+        if (
+            self.capacity_formulation is None
+            and self.linear_expansion is not None
+            and self.qshift_cost_per_mmbtu is not None
+        ):
+            raise ValueError(
+                'Choose either linear_expansion or qshift_cost_per_mmbtu, '
+                'or set capacity_formulation.'
+            )
+        mode = self.selected_formulation
+        if mode not in FORMULATIONS:
+            raise ValueError(
+                f'Unknown capacity_formulation {mode!r}. Choose from {", ".join(FORMULATIONS)}.'
+            )
+        if mode == 'qshift' and self.qshift_cost_per_mmbtu is None:
+            raise ValueError('Qshift requires qshift_cost_per_mmbtu.')
+        if mode == 'linear' and self.linear_expansion is None:
+            raise ValueError('Linear expansion requires [natural_gas.linear_expansion] prices.')
+        return self
 
     @model_validator(mode='after')
     def check_paths(self):

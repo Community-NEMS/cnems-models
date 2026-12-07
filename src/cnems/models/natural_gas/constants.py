@@ -21,6 +21,9 @@ UNSERVED_PENALTY_TOL = 1e-4
 # demand above what a region can deliver, or a subset whose supplying neighbors were dropped.
 UNSERVED_DEMAND_PENALTY = 1000.0
 
+# $/MMBtu base price anchor when zero tier capacity precludes a volume-weighted price.
+ZERO_CAPACITY_P0 = 3.0
+
 
 # Coupling with the Magic HSM test model.  HUB_REGION's price stands in for Henry Hub, which is in
 # West South Central.  PRICE_DOLLAR_YEAR is the dollar year of C-NGMM's prices:  input/natural_gas

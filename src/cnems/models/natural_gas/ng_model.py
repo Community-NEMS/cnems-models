@@ -6,16 +6,19 @@ National Energy Modeling System (NEMS), AEO 2025 documentation.
 Naming: C-NGMM is this model; NGMM is EIA's module in NEMS. References of the form
 "NGMM Eq 7" cite the source documentation, not this code.
 
-A QP that mirrors the NGMM mathematical formulation. The model still operates
+A market optimization based on the NGMM mathematical formulation. The model still operates
 on 9 EIA census divisions and annual time steps (the integrator wiring depends
 on this), but the economic structure matches NGMM:
 
-  * Quadratic objective: maximizes consumer + producer surplus minus transport
-    cost (NGMM Eq 7).
+  * Maximizes market surplus net of transport and any Q0 expansion costs (NGMM Eq 7).
   * Piecewise-linear elastic supply curve per region (NGMM Eq 1-5, Fig 3.4)
     with 5 segments built around an expected production point (Q0, P0) using
     step elasticities (ELAS, AEO footnote values 0.8/0.7/0.5/0.3/0.2)
     and segment volume adjustments (CRV).
+  * Optional endogenous Q0 expansion scales all supply breakpoint quantities, including
+    committed production. The segment costs have an exact quadratic-over-linear formulation.
+  * Alternatively, linear expansion supplies gas from a dispatchable block with its own
+    operating cost and a cumulative capacity limit, alongside the fixed-Q0 supply curve.
   * Piecewise-linear LNG export demand curve (NGMM Eq 14, Fig 3.6): LNG export
     is a price-responsive *variable* on a downward-sloping demand curve anchored
     at the world LNG price.
@@ -78,16 +81,18 @@ from pyomo.environ import (
     value,
 )
 
+from cnems.common.accounting.cost_calculators import discount_factor
 from cnems.common.common_config import CommonConfig
 from cnems.common.integrated_model import IntegratedModel
 from cnems.common.validators import region_check
-from cnems.models.natural_gas.constants import UNSERVED_DEMAND_PENALTY
+from cnems.models.natural_gas.constants import UNSERVED_DEMAND_PENALTY, ZERO_CAPACITY_P0
 from cnems.models.natural_gas.data import (
     NGData,
     interp_by_year,
     supply_pbase,
     supply_qbase,
 )
+from cnems.models.natural_gas.formulations import FORMULATIONS
 from cnems.models.natural_gas.ng_config import NGConfig
 
 logger = logging.getLogger(__name__)
@@ -142,6 +147,9 @@ class NGModel(ConcreteModel, IntegratedModel):
         Gas-model configuration (e.g. ``region_filter``).
     """
 
+    # Both investment formulations install this variable when they build the supply curve.
+    expansion_in_service: Var
+
     @property
     def label(self) -> str:
         """Display name."""
@@ -161,7 +169,7 @@ class NGModel(ConcreteModel, IntegratedModel):
         *args,
         **kwargs,
     ):
-        """Build the QP, aligned with the NGMM AEO 2025 mathematical formulation.
+        """Build the gas market with the configured supply expansion formulation.
 
         See module docstring for the list
         of NGMM features implemented (Tier 1) and the ones intentionally skipped
@@ -346,8 +354,7 @@ class NGModel(ConcreteModel, IntegratedModel):
         # breakpoints (Q, P) defining 5 linear segments.  Q0[r, y] = expected
         # production point, set initially from the legacy supply_cost_tiers totals
         # and refreshed each iteration by update_supply_capacity() (HSM output).
-        # The QBASE/PBASE breakpoints are mutable Params so the curve can be
-        # rebuilt without rebuilding the model.
+        # Quantity breakpoints track the effective anchor, including any endogenous shift.
 
         # Initial Q0 from the aggregated input cost tiers (sum of capacities)
         # The (Q0, P0) anchors now follow the
@@ -384,53 +391,49 @@ class NGModel(ConcreteModel, IntegratedModel):
         def _p0_init(m, r, y):
             cost_tiers = supply_cost_tiers[r]
             tot_q = sum(c for c, _ in cost_tiers)
-            # zero supply has no weighted cost; fall back to 3.0, scaled as in _pbase_init
-            p0 = sum(c * p for c, p in cost_tiers) / tot_q if tot_q > 0 else 3.0
+            # Zero supply has no weighted cost, so use the greenfield price anchor.
+            p0 = sum(c * p for c, p in cost_tiers) / tot_q if tot_q > 0 else ZERO_CAPACITY_P0
             return p0 * supply_anchors.get((r, y), (1.0, 1.0))[1]
 
         self.q0 = Param(self.region_analyze, self.year, initialize=_q0_init, mutable=True)
         self.p0 = Param(self.region_analyze, self.year, initialize=_p0_init, mutable=True)
+        self.bcf_to_mmbtu = Param(initialize=self.qp_scalars['mmbtu_per_bcf'])
+        self.capacity_formulation = ng_config.selected_formulation
+        formulation = FORMULATIONS[self.capacity_formulation]
+        formulation.add_anchor(self, ng_config)
+        self.qshift_enabled = formulation.shifts_q0
+        self.expansion_enabled = self.component('expansion_in_service') is not None
+        self.linear_expansion_enabled = self.component('expansion_production') is not None
+        logger.info('C-NGMM supply formulation: %s', self.capacity_formulation)
 
         # Supply-curve QBASE / PBASE breakpoints (NGMM Eq 2-5).
-        # We compute initial breakpoint values from Q0/P0 and the SUPPLY_CURVE_SHAPE
-        # constants here; update_supply_capacity() refreshes them whenever Q0 changes.
         crv_below = self.supply_curve_shape['crv_below']  # [c1, c2, c3] for steps 1, 2, 3 below
         crv_above = self.supply_curve_shape['crv_above']  # [c1, c2, c3] for steps 4, 5, 6 above
         elas = self.supply_curve_shape['elas']  # [e1..e5] for segments 1-5
 
-        # Same year-varying anchor multipliers as
-        # _q0_init/_p0_init above (these recompute q0/p0 inline). Originals had no
-        # supply_anchors term.
-        def _qbase_init(m, r, k, y):
-            q0 = (
-                sum(cap for cap, _ in supply_cost_tiers[r])
-                * supply_anchors.get((r, y), (1.0, 1.0))[0]
-            )
-            return self._supply_qbase_at(q0, k)
-
-        def _pbase_init(m, r, k, y):
-            tr = supply_cost_tiers[r]
-            tot_q = sum(c for c, _ in tr)
-            p0 = sum(c * p for c, p in tr) / tot_q if tot_q > 0 else 3.0
-            p0 *= supply_anchors.get((r, y), (1.0, 1.0))[1]
-            return supply_pbase(p0, k, crv_below, crv_above, elas)
-
-        self.q_base = Param(
-            self.region_analyze, self.supply_breaks, self.year, initialize=_qbase_init, mutable=True
+        # QBASE_k(A) = a_k * A, including at a zero input anchor.
+        quantity_factor = {k: self._supply_qbase_at(1.0, k) for k in self.supply_breaks}
+        self.q_base = Expression(
+            self.region_analyze,
+            self.supply_breaks,
+            self.year,
+            rule=lambda m, r, k, y: quantity_factor[k] * m.effective_q0[r, y],
         )
         self.p_base = Param(
-            self.region_analyze, self.supply_breaks, self.year, initialize=_pbase_init, mutable=True
+            self.region_analyze,
+            self.supply_breaks,
+            self.year,
+            initialize=lambda m, r, k, y: supply_pbase(
+                value(m.p0[r, y]), k, crv_below, crv_above, elas
+            ),
+            mutable=True,
         )
 
         # QMIN: committed production (NGMM Eq 8): the "wells already drilled"
         # floor.  Treated as a fraction of Q0 (NGMM uses an exogenous PEMEX /
         # historical-floor input; we use qmin_fraction × Q0 as a proxy).
-        qmin_frac = self.qp_scalars['supply_curve_qmin_fraction']
-        self.q_min = Param(
-            self.region_analyze,
-            self.year,
-            initialize=lambda m, r, y: qmin_frac * value(m.q0[r, y]),
-            mutable=True,
+        self.q_min = Expression(
+            self.region_analyze, self.year, rule=lambda m, r, y: m.q_base[r, 1, y]
         )
 
         # Gathering charge (NGMM Eq 7 P^gath term, $/MMBtu)
@@ -590,13 +593,20 @@ class NGModel(ConcreteModel, IntegratedModel):
             mutable=True,
         )
 
-        # Conversion factor: BCF → MMBtu (objective scaling).  1 BCF = 1e6 MMBtu;
-        # we divide by 1e3 so the objective reads in $-thousands per unit-step.
-        # (Gurobi/HiGHS handle absolute scale fine; this is just for readability.)
-        # Physical BCF -> MMBtu conversion, from ng_scalars.csv. Applied to every cost term
-        # in the objective so total_cost is denominated in dollars, and divided back out of
-        # the demand-balance duals in poll_gas_price() so prices stay $/MMBtu.
-        self.bcf_to_mmbtu = Param(initialize=self.qp_scalars['mmbtu_per_bcf'])
+        # The fixed-Q0 scenario historically sums one annual objective per summary year.
+        # Expansion is a multi-period investment decision. Value all of its annual flows and
+        # recurring capacity payments over the calendar years represented by each block.
+        year_weights = dict.fromkeys(self.year, 1.0)
+        if self.expansion_enabled or ng_config.discount_fixed_q0:
+            base_year = common_config.discount_base_year
+            block_start = base_year
+            for y in self.year:
+                years_in_block = y - block_start + 1
+                year_weights[y] = years_in_block * discount_factor(
+                    common_config.accounting.discount_rate, base_year, y, years_in_block
+                )
+                block_start = y + 1
+        self.year_cost_weight = Param(self.year, initialize=year_weights)
 
         # Fixed international pipeline volumes per (domestic region, partner) and year,
         # interpolated from ng_pipeline_trade.csv.  Mutable so an integrator can update them
@@ -641,7 +651,7 @@ class NGModel(ConcreteModel, IntegratedModel):
 
         # Total production per (region, year), Expression rather than Var so the
         # objective and demand-balance terms reference the step sum directly (NGMM Eq 8).
-        # Equals QBASE_1 (the curve's own origin) + Σ_k sstep[r, k, y].
+        # Production on the base curve equals QBASE_1 + Σ_k sstep[r, k, y].
         #
         # WHY QBASE_1 AND NOT QMIN. Each sstep is a WIDTH measured between consecutive
         # breakpoints, so the five of them sum to QBASE_6 - QBASE_1, and the origin added
@@ -650,8 +660,10 @@ class NGModel(ConcreteModel, IntegratedModel):
         # writes the same identity with QMIN, which is consistent because _supply_qbase_at()
         # makes QBASE_1 the committed floor. Reading QBASE_1 here rather than QMIN keeps the
         # identity true of the curve itself rather than of an equality maintained elsewhere.
-        def _prod_total_rule(m, r, y):
-            return m.q_base[r, 1, y] + quicksum(m.sstep[r, t, y] for t in m.steps)
+        def _prod_total_rule(m, r: str, y: int):
+            """Count gas from both sources for market balance and gathering charges."""
+            base = m.q_base[r, 1, y] + quicksum(m.sstep[r, t, y] for t in m.steps)
+            return base + m.expansion_production[r, y] if m.linear_expansion_enabled else base
 
         self.production_total = Expression(self.region_analyze, self.year, rule=_prod_total_rule)
 
@@ -723,60 +735,19 @@ class NGModel(ConcreteModel, IntegratedModel):
 
         # ── CONSTRAINTS ───────────────────────────────────────────────────────
 
-        # (NGMM Eq 18) Supply-curve segment range: 0 ≤ SSTEP_k ≤ QBASE_{k+1} − QBASE_k
-        def supply_step_cap_rule(m, r, t, y):
-            # TODO:  This could be "tidied up" by making steps universally either "step<x>"
-            #        or just an integer as we are constructing it two ways now...
-            k = int(t.replace('step', ''))  # segment index 1..5
-            seg_width = m.q_base[r, k + 1, y] - m.q_base[r, k, y]
-            return m.sstep[r, t, y] <= seg_width
+        # NGMM Eq 18. Both the step limits and the cost integral use these same widths.
+        def supply_step_width(m, r: str, t: str, y: int):
+            """Width in Bcf/year at the effective anchor."""
+            k = int(t.removeprefix('step'))
+            return m.q_base[r, k + 1, y] - m.q_base[r, k, y]
 
+        step_index = (self.region_analyze, self.steps, self.year)
+        self.supply_capacity = Expression(*step_index, rule=supply_step_width)
         self.supply_step_cap_con = Constraint(
-            self.region_analyze,
-            self.steps,
-            self.year,
-            rule=supply_step_cap_rule,
+            *step_index, rule=lambda m, r, t, y: m.sstep[r, t, y] <= m.supply_capacity[r, t, y]
         )
 
-        # Backward-compat: total production must not exceed Σ_k segment widths
-        # plus QMIN, automatically implied by supply_step_cap above, but kept
-        # for explicit integrator-side capacity reads.  Implemented as a Param
-        # rather than a constraint to avoid double-counting.
-        self.supply_capacity = Param(
-            self.region_analyze,
-            self.steps,
-            self.year,
-            initialize=lambda m, r, t, y: value(
-                m.q_base[r, int(t.replace('step', '')) + 1, y]
-                - m.q_base[r, int(t.replace('step', '')), y]
-            ),
-            mutable=True,
-        )
-
-        # Producer-cost coefficients per supply segment, held as mutable Params so that a
-        # capacity update can refresh them alongside the breakpoints they derive from. See
-        # the producer-cost block in the objective for why these are coefficients rather
-        # than symbolic reads of q_base / p_base.
-        _cost_coeffs = {
-            (r, f'step{k}', y): self._supply_cost_coeffs(r, k, y)
-            for r in self.region_analyze
-            for k in self.supply_step_ids
-            for y in self.year
-        }
-        self.prod_cost_intercept = Param(
-            self.region_analyze,
-            self.steps,
-            self.year,
-            initialize={key: coeffs[0] for key, coeffs in _cost_coeffs.items()},
-            mutable=True,
-        )
-        self.prod_cost_slope = Param(
-            self.region_analyze,
-            self.steps,
-            self.year,
-            initialize={key: coeffs[1] for key, coeffs in _cost_coeffs.items()},
-            mutable=True,
-        )
+        formulation.add_step_costs(self, step_index)
 
         # (NGMM Eq 19) Tariff-curve segment range: 0 ≤ TAR_k ≤ QTAR_{k+1} − QTAR_k
         def tariff_step_cap_rule(m, o, d, k, y):
@@ -935,65 +906,46 @@ class NGModel(ConcreteModel, IntegratedModel):
         # Note: bcf_to_mmbtu converts every BCF x $/MMBtu product below into dollars.
         # See the units block at the top of this module.
 
-        bcf = self.bcf_to_mmbtu
+        # Convert annual Bcf × $/MMBtu into objective dollars for the represented period.
+        cost_scale = {y: self.bcf_to_mmbtu * self.year_cost_weight[y] for y in self.year}
 
-        # 1) Producer cost, area under the supply curve (subtracted from
-        #    surplus = added to total_cost in minimisation form, NGMM Eq 7).
-        # WHY THIS IS A QP, AND WHY THE COEFFICIENTS ARE PARAMS.
-        # Each segment contributes the trapezoid area under the supply curve between
-        # (QBASE_k, PBASE_k) and (QBASE_k+1, PBASE_k+1), which integrates to
-        # PBASE_k * q + 0.5 * slope * q^2
-        # , linear plus quadratic in the segment volume q. That q^2 is the entire source of
-        # the model's non-linearity, and it is why appsi_highs cannot carry this model.
-        #
-        # The intercept and slope live in mutable Params rather than being read symbolically
-        # from q_base / p_base. Either form stays a convex QP: Pyomo treats mutable Params as
-        # degree-0 data and evaluates them to numbers when the model is written, so even a
-        # ratio of breakpoint differences times q^2 is a plain quadratic term. The Params are
-        # there because the slope divides by the segment width, and a zero-width segment has
-        # to get (0, 0) rather than a ZeroDivisionError at write time. That guard is a Python
-        # `if`, which cannot test a symbolic expression, so it lives in _supply_cost_coeffs().
-        # Unlike the Python floats this block used to bake in, Params can be refreshed, so
-        # update_supply_capacity() moves the cost curve and the segment widths together.
-        # Both paths compute the coefficients through _supply_cost_coeffs(), which is what
-        # keeps them consistent.
-        #
-        # Note the k and k+1 reads inside that helper: SIX breakpoints bound FIVE segments,
-        # so it spans a pair. Mixing up breakpoint and segment indexing is the classic
-        # off-by-one in this formulation.
         prod_cost = quicksum(
-            (
-                self.prod_cost_intercept[r, t, y] * self.sstep[r, t, y]
-                + 0.5 * self.prod_cost_slope[r, t, y] * self.sstep[r, t, y] * self.sstep[r, t, y]
+            cost * self.year_cost_weight[y] for (r, t, y), cost in self.supply_step_cost.items()
+        )
+        self.expansion_cost = Expression(
+            expr=quicksum(
+                cost * self.year_cost_weight[y]
+                for (r, y), cost in self.annual_expansion_cost.items()
             )
-            * bcf
-            for r in self.region_analyze
-            for t in self.steps
-            for y in self.year
+            if self.expansion_enabled
+            else 0.0
+        )
+        new_production_cost = (
+            quicksum(
+                cost * self.year_cost_weight[y]
+                for (r, y), cost in self.annual_expansion_operating_cost.items()
+            )
+            if self.linear_expansion_enabled
+            else 0.0
         )
 
-        # 1b) Committed production, priced at the curve's lowest price PBASE_1. production_total
-        #     adds QBASE_1, the committed floor QMIN, to the step volumes, but prod_cost charges
-        #     only the steps, so without this term that volume would cost nothing. It is a
-        #     constant in any one solve and moves no quantity or price; it is here so total_cost
-        #     reports the full producer cost. NGMM Eq 7 omits it. Both factors are mutable
-        #     Params, so update_supply_capacity() moves this term with the curve.
+        # The committed floor is priced at PBASE_1 and moves with the effective anchor.
         committed_cost = quicksum(
-            self.p_base[r, 1, y] * self.q_base[r, 1, y] * bcf
+            self.p_base[r, 1, y] * self.q_base[r, 1, y] * cost_scale[y]
             for r in self.region_analyze
             for y in self.year
         )
 
         # 2) Gathering charge (NGMM Eq 7, P^gath term)
         gathering_cost = quicksum(
-            self.gathering_charge[r] * self.production_total[r, y] * bcf
+            self.gathering_charge[r] * self.production_total[r, y] * cost_scale[y]
             for r in self.region_analyze
             for y in self.year
         )
 
         # 3) LNG import cost, flat per (region, partner)
         lng_backstop_cost = quicksum(
-            self.lng_import[r, i, y] * self.lng_cost[r, i] * bcf
+            self.lng_import[r, i, y] * self.lng_cost[r, i] * cost_scale[y]
             for r, i in self.lng_import_pairs
             for y in self.year
         )
@@ -1012,11 +964,13 @@ class NGModel(ConcreteModel, IntegratedModel):
                     pt_k1_v = value(self.p_tar[o, d, k_seg + 1, y])
                     slope_v = (pt_k1_v - pt_k_v) / width_v
                     q = self.tar_step[o, d, k_seg, y]
-                    transport_cost = transport_cost + (pt_k_v * q + 0.5 * slope_v * q * q) * bcf
+                    transport_cost = (
+                        transport_cost + (pt_k_v * q + 0.5 * slope_v * q * q) * cost_scale[y]
+                    )
 
         # 5) Storage opex (linear)
         storage_cost = quicksum(
-            self.stor_inject[r, y] * self.storage_opex * bcf
+            self.stor_inject[r, y] * self.storage_opex * cost_scale[y]
             for r in self.region_analyze
             for y in self.year
         )
@@ -1041,7 +995,7 @@ class NGModel(ConcreteModel, IntegratedModel):
                 * self.lng_export_step[r, i, k, y]
                 * self.lng_export_step[r, i, k, y]
             )
-            * bcf
+            * cost_scale[y]
             for r, i in self.lng_export_pairs
             for k in self.lng_segs
             for y in self.year
@@ -1053,28 +1007,17 @@ class NGModel(ConcreteModel, IntegratedModel):
         # "this region is supply-short" signal instead of an opaque infeasibility. Zero whenever
         # every region is supplied, which is why adding it left the pinned objective unchanged.
         unserved_cost = quicksum(
-            self.unserved[r, y] * UNSERVED_DEMAND_PENALTY * bcf
+            self.unserved[r, y] * UNSERVED_DEMAND_PENALTY * cost_scale[y]
             for r in self.region_analyze
             for y in self.year
         )
 
-        # Original objective, before the unserved-demand backstop was added:
-        # self.total_cost = Objective(
-        #     expr=(prod_cost + gathering_cost + lng_backstop_cost
-        #           + transport_cost + storage_cost - lng_consumer_surplus),
-        #     sense=minimize)
-        # THE OBJECTIVE IS LEGITIMATELY NEGATIVE (about -272.7 billion USD on the test config).
-        # The LNG consumer-surplus term is subtracted and dominates the positive cost terms. This
-        # is not a sign error: NGMM maximises surplus, and minimising the negative of it is the
-        # same optimisation, chosen so an integrator that expects a scalar to minimise, and
-        # code that writes `meta.obj = ... + ng_model.total_cost`, both keep working.
-        #
-        # Only prod_cost, transport_cost and lng_consumer_surplus carry quadratic terms;
-        # committed_cost is a constant and the other blocks are linear.
         self.total_cost = Objective(
             expr=(
                 prod_cost
                 + committed_cost
+                + self.expansion_cost
+                + new_production_cost
                 + gathering_cost
                 + lng_backstop_cost
                 + transport_cost
@@ -1299,8 +1242,7 @@ class NGModel(ConcreteModel, IntegratedModel):
         Q0) put them 0.565 x Q0 and 0.20 x Q0 apart and left every price reading off the
         curve at a quantity the model never reported.
 
-        Construction and :meth:`update_supply_capacity` both route through here so the rule
-        cannot be applied in one place and missed in the other.
+        The model evaluates this at unit Q0 to get factors for all effective anchors.
 
         Parameters
         ----------
@@ -1411,11 +1353,8 @@ class NGModel(ConcreteModel, IntegratedModel):
         evidence that the model represents cost tiers. See the note on `self.steps` in
         __init__ for the NGMM vocabulary.
 
-        Having aggregated to a new Q0, this alpha-blends it against the current Q0, rebuilds
-        the breakpoints (QBASE, PBASE) via the NGMM Eq 2-5 helpers, and refreshes the
-        step-width ``supply_capacity`` Param together with the producer-cost coefficients,
-        so the objective's quadratic supply-cost expression picks the new curve up on the
-        next solve.
+        The update blends the new base anchor with the existing one. The next solve uses
+        the updated baseline for all breakpoints and can reoptimize any capacity additions.
 
         Parameters
         ----------
@@ -1433,8 +1372,7 @@ class NGModel(ConcreteModel, IntegratedModel):
 
         Notes
         -----
-        A zero total gives Q0 = 0, as zero supply tiers do at build:  the segments collapse to
-        zero width with (0, 0) cost coefficients, and the region produces nothing.
+        A zero total gives base Q0 = 0. Production then requires endogenous expansion.
         """
         _check_alpha(alpha)
         problems = [
@@ -1464,35 +1402,26 @@ class NGModel(ConcreteModel, IntegratedModel):
         crv_below = self.supply_curve_shape['crv_below']
         crv_above = self.supply_curve_shape['crv_above']
         elas = self.supply_curve_shape['elas']
-        qmin_frac = self.qp_scalars['supply_curve_qmin_fraction']
         rebuilt = 0
         for (region, year), new_q0 in agg.items():
             if alpha < 1.0:
                 current_q0 = value(self.q0[region, year])
                 new_q0 = alpha * new_q0 + (1.0 - alpha) * current_q0
             self.q0[region, year].set_value(new_q0)
-            self.q_min[region, year].set_value(qmin_frac * new_q0)
 
             # Named to not shadow self.p0. P0 is unchanged by a capacity update -- only Q0
             # moves -- so the price breakpoints are rebuilt around the same anchor price.
             current_p0 = value(self.p0[region, year])
             for k in self.supply_break_ids:  # 1..6
-                self.q_base[region, k, year].set_value(self._supply_qbase_at(new_q0, k))
                 self.p_base[region, k, year].set_value(
                     supply_pbase(current_p0, k, crv_below, crv_above, elas)
                 )
-            # Refresh the legacy-shape ``supply_capacity`` Param (segment widths) and the
-            # producer-cost coefficients. Both derive from the breakpoints just rebuilt, and
-            # missing the second is what previously left the objective on the old curve.
-            for k_seg in self.supply_step_ids:  # 1..5
-                tname = f'step{k_seg}'
-                width = value(
-                    self.q_base[region, k_seg + 1, year] - self.q_base[region, k_seg, year]
-                )
-                self.supply_capacity[region, tname, year].set_value(max(width, 0.0))
-                intercept, slope = self._supply_cost_coeffs(region, k_seg, year)
-                self.prod_cost_intercept[region, tname, year].set_value(intercept)
-                self.prod_cost_slope[region, tname, year].set_value(slope)
+            if not self.qshift_enabled:
+                for k in self.supply_step_ids:
+                    key = region, f'step{k}', year
+                    intercept, slope = self._supply_cost_coeffs(region, k, year)
+                    self.prod_cost_intercept[key].set_value(intercept)
+                    self.prod_cost_slope[key].set_value(slope)
             rebuilt += 1
 
         logger.debug(
@@ -1524,7 +1453,9 @@ class NGModel(ConcreteModel, IntegratedModel):
                     # separately; postprocessor._extract_prices carries the same call, and any
                     # policy has to cover both sites together.
                     p = self.dual[self.demand_balance[r, y]]
-                    prices[GI(region=r, year=y)] = abs(p) / value(self.bcf_to_mmbtu)
+                    prices[GI(region=r, year=y)] = abs(p) / value(
+                        self.bcf_to_mmbtu * self.year_cost_weight[y]
+                    )
                 except KeyError:
                     prices[GI(region=r, year=y)] = 0.0
         return prices
@@ -1557,3 +1488,9 @@ def partners_by_region(pairs: Iterable[tuple[str, str]]) -> dict[str, list[str]]
     for region, partner in pairs:
         partners[region].append(partner)
     return partners
+
+
+if __name__ == '__main__':
+    from cnems.models.natural_gas.sequencer import main
+
+    main()

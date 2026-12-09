@@ -14,8 +14,12 @@ Dev Note:  As project grows, this may need to transition into a database
 
 """
 
-from abc import ABC
+from abc import ABC, abstractproperty
 
 
 class MyopicLedger(ABC):
     """A ledger for holding state information during myopic iteration."""
+
+    @abstractproperty
+    def placeholder(self):
+        """A placeholder for this ledger."""

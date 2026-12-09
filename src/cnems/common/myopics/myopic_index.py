@@ -2,17 +2,15 @@
 Created as part of the C-NEMS Project.
 
 Written by:  J. F. Hyink
-Written with:  Claude Opus 5.5 (Anthropic)
 Contact:  jeff@westernspark.us
 Created on:  11/7/26
 
-A class to hold the key years for one iteration of myopic + an iterator/
-generator for same
+``MyopicIndex`` holds the key years for one myopic iteration and can revert itself to an
+earlier base year; ``MyopicIndexer`` generates the forward sequence of indexes.
 """
 
 import logging
-from collections import deque
-from collections.abc import Collection
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
@@ -22,6 +20,10 @@ logger = logging.getLogger(__name__)
 class MyopicIndex:
     """
     Time indexing for one myopic iteration.
+
+    Reversion is done here (``revert``) rather than in ``MyopicIndexer``, so a fixed forward
+    sequence can be generated once and kept while individual indexes are widened.  Frozen with
+    tuple fields, so it is hashable.
 
     Attributes
     ----------
@@ -34,15 +36,18 @@ class MyopicIndex:
         Analysis year the next iteration starts at; ``None`` when there is no further step.
     last_year : int
         Last analysis year optimized in this iteration.
-    included_analysis_years : list[int]
+    included_analysis_years : tuple[int, ...]
         Sorted analysis years from ``base_year`` through ``last_year``, inclusive.
+    _all_years : tuple[int, ...]
+        Sorted analysis years, all of them, used by ``revert``.
     """
 
     status_year: int | None
     base_year: int
     step_year: int | None
     last_year: int
-    included_analysis_years: list[int]
+    included_analysis_years: tuple[int, ...]
+    _all_years: tuple[int, ...]
 
     def __post_init__(self) -> None:
         """
@@ -50,13 +55,28 @@ class MyopicIndex:
 
         Raises
         ------
+        TypeError
+            If ``included_analysis_years`` or ``_all_years`` is not a tuple.
         ValueError
-            If ``included_analysis_years`` is unsorted or does not start at ``base_year`` and
-            end at ``last_year``, or if ``status_year`` is not before ``base_year``.
+            If ``included_analysis_years`` or ``_all_years`` is unsorted, if
+            ``included_analysis_years`` is not contained in ``_all_years`` or does not start at
+            ``base_year`` and end at ``last_year``, or if ``status_year`` is not before
+            ``base_year``.
         """
-        if self.included_analysis_years != sorted(self.included_analysis_years):
+        for name in ('included_analysis_years', '_all_years'):
+            value = getattr(self, name)
+            if not isinstance(value, tuple):
+                raise TypeError(f'{name} must be a tuple, got {type(value).__name__}: {value}')
+        if self.included_analysis_years != tuple(sorted(self.included_analysis_years)):
             raise ValueError(
                 f'Included analysis years are not sorted: {self.included_analysis_years}'
+            )
+        if self._all_years != tuple(sorted(self._all_years)):
+            raise ValueError(f'All analysis years are not sorted: {self._all_years}')
+        if not set(self.included_analysis_years) <= set(self._all_years):
+            raise ValueError(
+                'Included analysis years are not contained in '
+                f'all analysis years: {set(self._all_years)}'
             )
         if self.base_year != self.included_analysis_years[0]:
             raise ValueError(
@@ -82,25 +102,64 @@ class MyopicIndex:
         """Same as ``__repr__``."""
         return self.__repr__()
 
+    def revert(self) -> MyopicIndex | None:
+        """
+        Widen this index back by one analysis year.
 
-class MyopicIndexIterator:
+        ``status_year`` and ``base_year`` move back one analysis year; ``step_year`` and
+        ``last_year`` are kept, so forward movement resumes at the original step year.
+
+        Returns
+        -------
+        MyopicIndex | None
+            The widened index, or ``None`` if ``base_year`` is already the first analysis year.
+
+        Raises
+        ------
+        ValueError
+            If ``status_year`` is not in ``_all_years``.
+        """
+        if not self.status_year:
+            # we are already at origin, cannot back up further
+            return None
+        try:
+            # dev note:  using index() here because it is infrequently used, tuple is small
+            #            and it is simpler than carrying more baggage...
+            status_idx = self._all_years.index(self.status_year)
+        except ValueError as e:
+            raise ValueError('problem locating status year in all analysis years') from e
+        if status_idx == 0:
+            # set to None, we have backed up to origin
+            status_year = None
+            base_year = self._all_years[0]
+        else:
+            status_year = self._all_years[status_idx - 1]
+            base_year = self._all_years[status_idx]
+        last_idx = self._all_years.index(self.last_year)
+        return MyopicIndex(
+            status_year=status_year,
+            base_year=base_year,
+            step_year=self.step_year,
+            last_year=self.last_year,
+            included_analysis_years=self._all_years[status_idx : last_idx + 1],
+            _all_years=self._all_years,
+        )
+
+
+class MyopicIndexer:
     """
-    Iteration tool for generating ``MyopicIndex`` objects from analysis years.
+    The fixed forward sequence of ``MyopicIndex`` objects for a set of analysis years.
 
-    Once ``next`` or ``revert`` returns ``None``, the iterator is expired and both return
-    ``None`` from then on.
-
-    Notes
-    -----
-    State is held here, rather than generating indexes on the fly or from other indexes, so
-    that multiple callers cannot fall out of sync.
+    The sequence is built once, on construction, and held in ``indexes``; iterating the indexer
+    iterates that tuple, so it can be repeated.  Reversion is done on the individual indexes
+    (``MyopicIndex.revert``) and does not change the sequence.
     """
 
     def __init__(
         self, analysis_years: Collection[int], myopic_view: int = 1, myopic_step: int = 1
     ) -> None:
         """
-        Initialize the ``MyopicIndexIterator``.
+        Initialize the ``MyopicIndexer`` and build its sequence of indexes.
 
         Parameters
         ----------
@@ -115,164 +174,56 @@ class MyopicIndexIterator:
         Raises
         ------
         ValueError
-            If ``myopic_step < 1`` or ``myopic_view < myopic_step``.
+            If ``myopic_step < 1``, ``myopic_view < myopic_step``, or there are fewer than two
+            analysis years.
         """
-        self._analysis_years: list[int] = sorted(analysis_years)
-        self.generated_mi: deque[MyopicIndex] = deque()
-
         if myopic_view < 0 or myopic_view < myopic_step:
             raise ValueError(f'invalid myopic view: {myopic_view} with step {myopic_step}')
         if myopic_step < 1:
             raise ValueError(f'invalid myopic step: {myopic_step}')
+        self._analysis_years: tuple[int, ...] = tuple(sorted(analysis_years))
+        self.num_years: int = len(self._analysis_years)
+        if self.num_years < 2:
+            raise ValueError(f'invalid number of analysis years: {self.num_years}')
+
         self.myopic_view: int = myopic_view
         self.myopic_step: int = myopic_step
 
-        # pointers
-        self._status_idx: int = -1
-        self._base_idx: int = -1
-        self._step_idx: int = -1
-        self._last_year_idx: int = -1
-
-        self.num_years: int = len(self._analysis_years)
-
-        # status
-        self._initialized: bool = False
-        self._expired: bool = False
-
-    def next(self) -> MyopicIndex | None:
-        """
-        Advance to the next ``MyopicIndex``.
-
-        After a revert, the new ``base_year`` is the ``step_year`` of the reverted index.
-
-        Returns
-        -------
-        MyopicIndex | None
-            The next index, or ``None`` if the analysis years are exhausted or the iterator
-            has already expired.
-        """
-        if self._expired:
-            return None
-        valid = self._advance()
-        if not valid:
-            self._expire('analysis years exhausted')
-            return None
-        self._initialized = True
-        return self._build()
-
-    def revert(self) -> MyopicIndex | None:
-        """
-        Expand the current ``MyopicIndex`` back by one analysis year.
-
-        ``status_year`` and ``base_year`` move back; ``step_year`` and ``last_year`` are kept.
-
-        Returns
-        -------
-        MyopicIndex | None
-            The reverted index, or ``None`` if ``base_year`` is already the first analysis
-            year or the iterator has already expired.
-
-        Raises
-        ------
-        RuntimeError
-            If called before the first ``next``.
-        """
-        if self._expired:
-            return None
-        if not self._initialized:
-            raise RuntimeError('Tried to revert non-initialized Myopic Index Iterator')
-        valid = self._retard()
-        if not valid:
-            if self._base_idx == 0:
-                logger.info('Hit backstop trying to back Myopic Index earlier than base year')
-            self._expire('revert backstop reached')
-            return None
-
-        logger.info(
-            'Reverting Myopic Index back to year %d.  Now covering %d years',
-            self._analysis_years[self._base_idx],
-            self._last_year_idx - self._base_idx + 1,
+        self.indexes: tuple[MyopicIndex, ...] = tuple(
+            self._build(base_idx) for base_idx in range(0, self.num_years, self.myopic_step)
         )
-        return self._build()
 
-    def _expire(self, reason: str) -> None:
+    def __iter__(self) -> Iterator[MyopicIndex]:
         """
-        Mark the iterator expired so ``next`` and ``revert`` return ``None`` from now on.
+        Iterate the sequence of indexes from the start.
+
+        Returns
+        -------
+        Iterator[MyopicIndex]
+            An iterator over ``indexes``.
+        """
+        return iter(self.indexes)
+
+    def _build(self, base_idx: int) -> MyopicIndex:
+        """
+        Build the ``MyopicIndex`` whose base year is at ``base_idx``.
 
         Parameters
         ----------
-        reason : str
-            Logged explanation.
-        """
-        self._expired = True
-        logger.info('Myopic Index Iterator expired: %s', reason)
-
-    def _advance(self) -> bool:
-        """
-        Move the pointers forward one step.
-
-        Returns
-        -------
-        bool
-            ``False`` if ``_step_idx`` is already past the last analysis year.
-        """
-        if self._step_idx and self._step_idx >= self.num_years:
-            return False
-        self._base_idx = self._step_idx if self._initialized else 0
-        if self._base_idx > 0:  # ok to advance the status index
-            self._status_idx = self._base_idx - 1
-        self._step_idx = self._base_idx + self.myopic_step
-        self._last_year_idx = min(self._base_idx + self.myopic_view - 1, self.num_years - 1)
-        return True
-
-    def _retard(self) -> bool:
-        """
-        Move ``_base_idx`` and ``_status_idx`` back one analysis year.
-
-        Returns
-        -------
-        bool
-            ``False`` if ``_status_idx`` is already before the first analysis year.
-        """
-        if self._status_idx < 0:
-            # cannot back up any further
-            return False
-        self._base_idx -= 1
-        self._status_idx -= 1
-        return True
-
-    def _build(self) -> MyopicIndex:
-        """
-        Build a ``MyopicIndex`` from the current pointers and record it in ``generated_mi``.
+        base_idx : int
+            Position of ``base_year`` in the sorted analysis years.
 
         Returns
         -------
         MyopicIndex
         """
-        mi = MyopicIndex(
-            status_year=self._analysis_years[self._status_idx] if self._status_idx >= 0 else None,
-            base_year=self._analysis_years[self._base_idx],
-            step_year=self._analysis_years[self._step_idx]
-            if self._step_idx < len(self._analysis_years)
-            else None,
-            last_year=self._analysis_years[self._last_year_idx],
-            included_analysis_years=self._analysis_years[self._base_idx : self._last_year_idx + 1],
+        step_idx = base_idx + self.myopic_step
+        last_idx = min(base_idx + self.myopic_view - 1, self.num_years - 1)
+        return MyopicIndex(
+            status_year=self._analysis_years[base_idx - 1] if base_idx > 0 else None,
+            base_year=self._analysis_years[base_idx],
+            step_year=self._analysis_years[step_idx] if step_idx < self.num_years else None,
+            last_year=self._analysis_years[last_idx],
+            included_analysis_years=self._analysis_years[base_idx : last_idx + 1],
+            _all_years=self._analysis_years,
         )
-        self.generated_mi.append(mi)
-        return mi
-
-
-if __name__ == '__main__':
-    mii = MyopicIndexIterator(
-        analysis_years=[2020, 2021, 2022, 2023, 2024, 2025, 2026],
-        myopic_view=4,
-        myopic_step=3,
-    )
-    print(mii.next())
-    print(mii.next())
-    print(mii.revert())
-    print(mii.revert())
-    print(mii.next())
-    for _ in range(20):
-        print(mii.next())
-    print(mii.revert())

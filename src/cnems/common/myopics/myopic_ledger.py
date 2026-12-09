@@ -14,12 +14,46 @@ Dev Note:  As project grows, this may need to transition into a database
 
 """
 
-from abc import ABC, abstractproperty
+from collections import defaultdict
+from collections.abc import Iterable
 
 
-class MyopicLedger(ABC):
-    """A ledger for holding state information during myopic iteration."""
+class MyopicLedger:
+    """A ledger/cache for holding state information during myopic iteration.
 
-    @abstractproperty
-    def placeholder(self):
-        """A placeholder for this ledger."""
+    Noting that when working with myopic ops, it is most efficient to hold data
+    primarily indexed by year so that we can easily move forward/back as needed
+
+    Note:  if this gets clunky, the refactor to use a caching DB or disc cache etc.
+           are likely next steps
+    """
+
+    def __init__(self):
+        """Initialize the ledger with empty cache."""
+        self.tracked_years: set[int] = set()
+        self.data: dict[tuple[int, str], dict] = defaultdict(dict)
+
+    def update(self, year: int, name, data: dict) -> None:
+        """Update the cache by overwriting to this year/name."""
+        self.data[(year, name)] = data
+
+    def read(self, year: int, name: str) -> dict:
+        """Read the data from the ledger by year/name."""
+        return self.data[(year, name)]
+
+    def clear_all(self):
+        """Clear all data from the ledger."""
+        self.tracked_years.clear()
+        self.data.clear()
+
+    def drop_years(self, years: Iterable[int]) -> None:
+        """Drop the data from the ledger for all given years."""
+        for year in years:
+            self.drop_year(year)
+
+    def drop_year(self, year: int) -> None:
+        """Drop the data from the ledger by year."""
+        self.tracked_years.discard(year)
+        year_keys = filter(lambda k: k[0] == year, self.data.keys())
+        for year_key in year_keys:
+            self.data.pop(year_key)

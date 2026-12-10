@@ -101,12 +101,12 @@ def test_failed_solve_skips_postprocess(
     configs: tuple[CommonConfig, dict],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``run`` returns ``ERROR`` from a failed solve and writes no results."""
+    """A failed solve writes no results and fails the run, so the CLI exits non-zero."""
     monkeypatch.setattr(recorder, 'status', IterationStatus.ERROR)
-    common_config, _ = configs
-    common_config.make_scenario_dir()
+    common_config, remainder = configs
+    common_config.models_to_run = [ModelType.MAGIC]
 
-    status = recorder().run(common_config, REGISTRY[ModelType.MAGIC].config_class())
+    with pytest.raises(RuntimeError, match='Solve failed'):
+        standalone.run_models(common_config, remainder)
 
-    assert status is IterationStatus.ERROR
     assert recorder.calls == ['build_model', 'solve_model']

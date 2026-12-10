@@ -36,8 +36,9 @@ The electricity model is the reference case. `cnems.main` parses the run config 
 log. It then builds the config of every model in `models_to_run` from the section the registry
 names (`[elec_config]` → `ElecConfig`); if any section is missing or invalid, it logs each problem
 and fails the run before any model runs. It then calls each model's `run`: `build_model` →
-`solve_model` → `full_postprocess`, skipping postprocessing when the solve reports `ERROR`. For
-the electricity model:
+`solve_model` → `full_postprocess`, skipping postprocessing when the solve reports `ERROR`. A
+failed solve doesn't stop the other models, but once they finish the run raises, so the CLI exits
+non-zero. For the electricity model:
 
 ```mermaid
 flowchart TD

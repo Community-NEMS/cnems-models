@@ -230,8 +230,10 @@ For non-unit time weights, edit `mini_data.cw_temporal['WeightDay']` and/or `['W
 before building. Then call the `build_mini(**elec_switches)` factory fixture to get
 `(sequencer, model)`; for year aggregation, also pass `summary_years` and `aggregate_start_year`
 (e.g. `summary_years=[2031], aggregate_start_year=2030` gives 2031 a year weight of 2). For
-`ParamData` alone or a `run`, call `patch_loaders` and `mini_configs` directly (see
-`test_update_packages.py`).
+`ParamData` alone, or a build plus `IterativeSequencer.solve_iteration` (as in
+`test_gas_demand.py`), call `patch_loaders` and `mini_configs` directly (see
+`test_update_packages.py`). Not `run`: its postprocessing reads `tech.csv`, which the mini model
+lacks.
 `tests/electric/test_mini_model.py` has worked examples, including adding storage.
 
 `src/cnems/tools/analysis/model_diagnostics.py` has helpers (`gather_set_data`, `gather_var_data`,

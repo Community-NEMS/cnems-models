@@ -16,6 +16,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from cnems.common.common_config import CommonConfig, ModelConfig
+from cnems.common.model_sequencer import IterationStatus
 from cnems.common.models_modes import ModelType, resolve_models_to_run
 from cnems.executors.run_log import start_run_log
 from cnems.models.registry import REGISTRY, build_model_config
@@ -48,7 +49,8 @@ def run_models(common_config: CommonConfig, remainder: dict[str, Any]) -> None:
 
     ``ModelType.ALL`` expands to every production model; the test models (``NAMED_ONLY``)
     run only when named.  Every model's config is built before any model runs, so a missing or
-    invalid config section fails the whole run up front, with each problem logged.
+    invalid config section fails the whole run up front, with each problem logged.  A failed
+    solve does not stop the other models; the run fails once they have finished.
 
     Parameters
     ----------
@@ -61,6 +63,8 @@ def run_models(common_config: CommonConfig, remainder: dict[str, Any]) -> None:
     ------
     ValueError
         If any selected model is not registered or has a missing or invalid config section.
+    RuntimeError
+        If any model's solve reported ``ERROR``.
     """
     runs: list[tuple[ModelType, ModelConfig]] = []
     failed: list[ModelType] = []
@@ -80,6 +84,14 @@ def run_models(common_config: CommonConfig, remainder: dict[str, Any]) -> None:
         logger.error(msg)
         raise ValueError(msg)
 
+    unsolved: list[ModelType] = []
     for model_type, model_config in runs:
         logger.info('Running %s standalone', model_type)
-        REGISTRY[model_type].sequencer_class().run(common_config, model_config)
+        status = REGISTRY[model_type].sequencer_class().run(common_config, model_config)
+        if status is IterationStatus.ERROR:
+            unsolved.append(model_type)
+
+    if unsolved:
+        msg = f'Solve failed for {[m.value for m in unsolved]}; no results written for them'
+        logger.error(msg)
+        raise RuntimeError(msg)

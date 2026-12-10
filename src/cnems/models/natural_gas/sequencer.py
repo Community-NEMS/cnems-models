@@ -47,26 +47,16 @@ class NGSequencer(IntegratedModelSequencer[NGModel, NGConfig, NGData]):
             The run's exchanges; this model's writer builds its share of them.  Omitted (a
             standalone run), the writer writes nothing.
         """
-        self._model = None
+        super().__init__(exchange)
         self._ng_config: NGConfig | None = None
-        self._common_config: CommonConfig | None = None
-        self._last_status: IterationStatus | None = None
         # the solver for the current model and the name it was chosen under; see solve_model
         self._opt: Any = None
         self._solver_name: str | None = None
         self._reader = NGUpdateReader()
         self._model_reader = NGModelUpdateReader()
-        exchange = exchange if exchange is not None else ExchangeSpec.empty()
         self._writer = NGUpdateWriter(
-            exchange.outbound_for(ModelType.NATURAL_GAS), exchange.crosswalks
+            self._exchange.outbound_for(ModelType.NATURAL_GAS), self._exchange.crosswalks
         )
-
-    @property
-    def model(self) -> NGModel:
-        """The built model.  Raises ``RuntimeError`` if ``build_model()`` has not run yet."""
-        if self._model is None:
-            raise RuntimeError('Model has not been built yet; call build_model() first.')
-        return self._model
 
     @property
     def reader(self) -> NGUpdateReader:
@@ -77,24 +67,6 @@ class NGSequencer(IntegratedModelSequencer[NGModel, NGConfig, NGData]):
     def writer(self) -> NGUpdateWriter:
         """Writes the gas-price package for the electricity model."""
         return self._writer
-
-    @property
-    def last_status(self) -> IterationStatus | None:
-        """Status of the most recent solve, or ``None`` before one."""
-        return self._last_status
-
-    @property
-    def common_config(self) -> CommonConfig:
-        """The common config the model was built from.
-
-        Raises
-        ------
-        RuntimeError
-            If accessed before :meth:`build_model`.
-        """
-        if self._common_config is None:
-            raise RuntimeError('Config is not available; call build_model() first.')
-        return self._common_config
 
     def build_model(
         self,
@@ -391,21 +363,11 @@ class NGSequencer(IntegratedModelSequencer[NGModel, NGConfig, NGData]):
 
 
 if __name__ == '__main__':
-    logger.info('Trial run from sequencer')
     config_path = PROJECT_ROOT / 'run_configs/basic_ng_config.toml'
     common_config, remainder = parse_config_file(config_path)
     common_config.make_scenario_dir()
     setup_control_loop_logging(common_config.output_folder / 'run.log')
-    ng_config = NGConfig(**remainder.pop('natural_gas'))
-    sequencer = NGSequencer()
-    sequencer.build_model(common_config, ng_config)
-    _, status = sequencer.solve_model()
-
+    logger.info('Trial run from sequencer')
+    status = NGSequencer().run(common_config, NGConfig(**remainder.pop('natural_gas')))
     if status is IterationStatus.ERROR:
-        logger.error('C-NGMM: solve failed with status %s, no results written', status)
         sys.exit(1)
-
-    logger.info('Solved with status: %s', status)
-    obj_value = sequencer.get_objective_value()
-    logger.info('Objective value: %0.2f', obj_value)
-    sequencer.full_postprocess()

@@ -20,6 +20,7 @@ from cnems.common.common_config import CommonConfig, ModelConfig
 from cnems.common.integrated_model import IntegratedModel
 from cnems.common.models_modes import ModelType
 from cnems.common.update_package import (
+    ExchangeSpec,
     UpdatePackage,
     UpdatePackageReader,
     UpdatePackageWriter,
@@ -140,11 +141,50 @@ class IntegratedModelSequencer[ModelT: IntegratedModel, ConfigT: ModelConfig, Da
         The loaded-data object that :attr:`reader` applies inbound update packages to.
     """
 
+    def __init__(self, exchange: ExchangeSpec | None = None) -> None:
+        """Initialize the state every sequencer holds:  no model, config, or solve yet.
+
+        Parameters
+        ----------
+        exchange : ExchangeSpec, optional
+            The run's exchanges, from which an implementation builds its :attr:`writer`.
+            Omitted (a standalone run), it is empty and the writer writes nothing.
+        """
+        self._exchange: ExchangeSpec = exchange if exchange is not None else ExchangeSpec.empty()
+        self._model: ModelT | None = None
+        self._common_config: CommonConfig | None = None
+        self._last_status: IterationStatus | None = None
+
     @property
-    @abstractmethod
     def model(self) -> ModelT:
-        """The model instance this sequencer owns."""
-        ...
+        """The model instance this sequencer owns.
+
+        Raises
+        ------
+        RuntimeError
+            If accessed before :meth:`build_model`.
+        """
+        if self._model is None:
+            raise RuntimeError('Model has not been built yet; call build_model() first.')
+        return self._model
+
+    @property
+    def common_config(self) -> CommonConfig:
+        """The common config the model was built from.
+
+        Raises
+        ------
+        RuntimeError
+            If accessed before :meth:`build_model`.
+        """
+        if self._common_config is None:
+            raise RuntimeError('Config is not available; call build_model() first.')
+        return self._common_config
+
+    @property
+    def last_status(self) -> IterationStatus | None:
+        """Status of the most recent solve, or ``None`` before one."""
+        return self._last_status
 
     @abstractmethod
     def build_model(
@@ -189,12 +229,6 @@ class IntegratedModelSequencer[ModelT: IntegratedModel, ConfigT: ModelConfig, Da
         """Builds this model's outbound update packages from the solved model."""
         ...
 
-    @property
-    @abstractmethod
-    def last_status(self) -> IterationStatus | None:
-        """Status of the most recent solve, or ``None`` before one."""
-        ...
-
     def get_outbound_updates(self) -> list[UpdatePackage]:
         """Get the outbound update packages written by :attr:`writer`.
 
@@ -218,10 +252,12 @@ class IntegratedModelSequencer[ModelT: IntegratedModel, ConfigT: ModelConfig, Da
         """Get the solved objective value, or ``None`` for a model with no objective."""
         return None
 
-    def full_run(
-        self, common_config: CommonConfig, model_config: ConfigT, **kwargs
-    ) -> IterationResult:
-        """All-in-one function for running the model for use in multiprocessing.
+    def run(self, common_config: CommonConfig, model_config: ConfigT, **kwargs) -> IterationStatus:
+        """Run the model stand-alone:  build, solve, and (unless the solve failed) postprocess.
+
+        The scenario output folder is claimed here unless ``common_config`` already holds one,
+        so a caller running several models can claim it once for all of them.  Logging is left
+        to the caller.
 
         Parameters
         ----------
@@ -234,43 +270,22 @@ class IntegratedModelSequencer[ModelT: IntegratedModel, ConfigT: ModelConfig, Da
 
         Returns
         -------
-        IterationResult
-            The solve status, objective value, and any packages bound for other models.
+        IterationStatus
+            The solve status; ``ERROR`` means no results were written.
         """
+        if not common_config.has_output_folder:
+            common_config.make_scenario_dir()
+        label = type(self).__name__
         start = perf_counter()
         self.build_model(common_config, model_config, **kwargs)
-        build_seconds = perf_counter() - start
-        result = self.solve_iteration(**kwargs)
-        result.timings['build'] = build_seconds
-        return result
-
-    def solve_iteration(self, **kwargs) -> IterationResult:
-        """Solve the model as it stands and collect the result, without building it.
-
-        A driver that holds a built model calls :meth:`update_model` and then this, each
-        iteration; :meth:`full_run` is a build followed by this.
-
-        Parameters
-        ----------
-        **kwargs
-            Forwarded to :meth:`solve_model`.
-
-        Returns
-        -------
-        IterationResult
-            The solve status, objective value, and any packages bound for other models.
-        """
-        start = perf_counter()
-        model_type, status = self.solve_model(**kwargs)
-        solved = perf_counter()
-        # a failed solve leaves no solution loaded, so there is no objective to read
-        objective_value = None if status is IterationStatus.ERROR else self.get_objective_value()
-        update_packages = self.get_outbound_updates()
-        return IterationResult(
-            model_type=model_type,
-            status=status,
-            objective_value=objective_value,
-            update_packages=update_packages,
-            label=self.model.label,
-            timings={'solve': solved - start, 'collect': perf_counter() - solved},
-        )
+        logger.info('%s: built in %0.2f s', label, perf_counter() - start)
+        _, status = self.solve_model(**kwargs)
+        if status is IterationStatus.ERROR:
+            logger.error('%s: solve failed, no results written', label)
+            return status
+        logger.info('%s: solved with status %s', label, status.name)
+        if (obj_value := self.get_objective_value()) is not None:
+            logger.info('%s: objective value %0.2f', label, obj_value)
+        self.full_postprocess()
+        logger.info('%s: finished in %0.2f s', label, perf_counter() - start)
+        return status

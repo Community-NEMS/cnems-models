@@ -13,9 +13,12 @@ tested; the integration elements in `src/cnems/integrator` are in-work and partl
 The code is the installable `cnems` package in a src layout (`src/cnems/`), installed
 editable by pixi (`[tool.pixi.pypi-dependencies]`). The modelling code is `cnems.common`,
 `cnems.integrator`, and `cnems.models`; `cnems.main` is the CLI (`cnems`
-console script / `python -m cnems`) and `cnems.definitions.PROJECT_ROOT` is the repo
-root, against which `input/`, `run_configs/`, and `output/` resolve. Always import with the full
-`cnems.` prefix (e.g. `from cnems.models.electricity.sequencer import ...`).
+console script / `python -m cnems`), which only dispatches on `RunMode` to a run mode: the
+`cnems.executors` (`standalone`, `rps_feasibility`) or the `cnems.integrator` iterators. Each
+model's config section, config class, and sequencer are listed once in
+`cnems.models.registry.REGISTRY`. `cnems.definitions.PROJECT_ROOT` is the repo root, against
+which `input/`, `run_configs/`, and `output/` resolve. Always import with the full `cnems.` prefix
+(e.g. `from cnems.models.electricity.sequencer import ...`).
 `cnems.tools` holds what builds on the model: `tools.analysis` (post-run helpers) and
 `tools.interfaces` (Dash apps: `viewer`, and the unmaintained `runner`). The modelling code never
 imports `tools`. Reference data the code always needs (temporal mappings, region crosswalks) ships
@@ -90,8 +93,11 @@ cnems [config_path]                # or: python -m cnems [config_path]
    `ElectricitySequencer().build_model(common_config, elec_config)` directly. Its data steps
    (sets, params, update packages, `validate_all`) are `load_data(...) -> (ModelSets, ParamData)`,
    which `build_model` calls and `RunMode.RPS_FEASIBILITY` runs alone (no build or solve).
-5. `sequencer.py::run_elec_model(common_config, elec_config, solve=True)` is a thin wrapper over the
-   sequencer: build → (optionally) solve → postprocess, returning the `PowerModel`.
+5. The ABC holds the shared state (`model`, `common_config`, `last_status`, the run's
+   `ExchangeSpec`) and has one run function, `run(common_config, model_config)`: the standalone
+   build → solve → postprocess sequence. Other run modes call the steps from their own layer:
+   `cnems.executors` (standalone, RPS feasibility) and the iterators, which share
+   `IterativeSequencer.solve_iteration(sequencer)` (`src/cnems/common/iterative_sequencer.py`).
 
 ### Update packages (inter-model data exchange)
 
@@ -224,7 +230,7 @@ For non-unit time weights, edit `mini_data.cw_temporal['WeightDay']` and/or `['W
 before building. Then call the `build_mini(**elec_switches)` factory fixture to get
 `(sequencer, model)`; for year aggregation, also pass `summary_years` and `aggregate_start_year`
 (e.g. `summary_years=[2031], aggregate_start_year=2030` gives 2031 a year weight of 2). For
-`ParamData` alone or a `full_run`, call `patch_loaders` and `mini_configs` directly (see
+`ParamData` alone or a `run`, call `patch_loaders` and `mini_configs` directly (see
 `test_update_packages.py`).
 `tests/electric/test_mini_model.py` has worked examples, including adding storage.
 

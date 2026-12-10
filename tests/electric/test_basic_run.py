@@ -19,7 +19,7 @@ from cnems.common.common_config import CommonConfig
 from cnems.definitions import PROJECT_ROOT
 from cnems.models.electricity.data_ingestor import PARAM_SOURCES
 from cnems.models.electricity.elec_config import ElecConfig, ExpansionLearningType
-from cnems.models.electricity.sequencer import run_elec_model
+from cnems.models.electricity.sequencer import ElectricitySequencer
 from cnems.tools.analysis.model_diagnostics import (
     breakdown_obj_elements,
     capacity_inspector,
@@ -264,9 +264,10 @@ def test_basic_run(config_info, expected_total_cost, expected_nvariables, expect
         elec_config.reserve_margin_required = True
         elec_config.expansion_learning_type = ExpansionLearningType.NONLINEAR
 
-    # run_elec_model postprocesses into the config's output folder
     common_config.make_scenario_dir()
-    elec_model = run_elec_model(common_config, elec_config, solve=True)
+    sequencer = ElectricitySequencer()
+    sequencer.run(common_config, elec_config)
+    elec_model = sequencer.model
     if verbose:
         print('\n~~ Sets ~~')
         gather_set_data(elec_model)

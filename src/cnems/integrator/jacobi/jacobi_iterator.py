@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from multiprocessing import Pool
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 from rich.console import Console
@@ -30,23 +31,14 @@ from cnems.integrator.bookeeping_utilities import (
     log_progress,
     show_iteration,
 )
-from cnems.integrator.config_sections import (
-    CONFIG_SECTIONS,
-    OPTIONAL_SECTIONS,
-    check_model_configs,
-)
+from cnems.integrator.config_sections import check_model_configs
 from cnems.integrator.convergence import ConvergenceTracker
 from cnems.integrator.iteration_monitor import IterationMonitor
 from cnems.integrator.jacobi.jacobi_config import (
     DEFAULT_JACOBI_CONFIG_PATH,
     JacobiConfig,
 )
-from cnems.models.electricity.elec_config import ElecConfig
-from cnems.models.electricity.sequencer import ElectricitySequencer
-from cnems.models.magic.magic_model import MagicConfig, MagicSequencer
-from cnems.models.magic_hsm.magic_hsm_model import MagicHSMConfig, MagicHSMSequencer
-from cnems.models.natural_gas.ng_config import NGConfig
-from cnems.models.natural_gas.sequencer import NGSequencer
+from cnems.models.registry import REGISTRY, build_model_configs
 
 logger = logging.getLogger(__name__)
 
@@ -73,7 +65,7 @@ class IterationCall:
     model_config : ModelConfig
         The model-specific config, matching ``model``.
     kwargs : dict
-        Extra arguments forwarded to the sequencer's ``full_run``.
+        Extra arguments forwarded to the sequencer's ``build_model`` and ``solve_model``.
     exchange : ExchangeSpec
         The run's exchanges and crosswalks, handed to the sequencer the worker builds.  Empty by
         default, so the model writes nothing.
@@ -110,47 +102,26 @@ def driver(iter_call: IterationCall) -> IterationResult:
     log_file = iter_call.common_config.output_folder / f'{iter_call.model_type.value}.log'
     with _scenario_log(log_file):
         try:
-            # IterationCall carries the config as the ModelConfig base, so each arm has to confirm
-            # it got the config its sequencer expects -- the TypeError the docstring promises.
-            match iter_call.model_type:
-                case ModelType.ELECTRICITY:
-                    if not isinstance(iter_call.model_config, ElecConfig):
-                        raise TypeError(
-                            f'ModelType.ELECTRICITY needs an ElecConfig, '
-                            f'got {type(iter_call.model_config).__name__}'
-                        )
-                    return ElectricitySequencer(iter_call.exchange).full_run(
-                        iter_call.common_config, iter_call.model_config, **iter_call.kwargs
-                    )
-                case ModelType.NATURAL_GAS:
-                    if not isinstance(iter_call.model_config, NGConfig):
-                        raise TypeError(
-                            f'ModelType.NATURAL_GAS needs an NGConfig, '
-                            f'got {type(iter_call.model_config).__name__}'
-                        )
-                    return NGSequencer(iter_call.exchange).full_run(
-                        iter_call.common_config, iter_call.model_config, **iter_call.kwargs
-                    )
-                case ModelType.MAGIC:
-                    if not isinstance(iter_call.model_config, MagicConfig):
-                        raise TypeError(
-                            f'ModelType.MAGIC needs a MagicConfig, '
-                            f'got {type(iter_call.model_config).__name__}'
-                        )
-                    return MagicSequencer(iter_call.exchange).full_run(
-                        iter_call.common_config, iter_call.model_config, **iter_call.kwargs
-                    )
-                case ModelType.MAGIC_HSM:
-                    if not isinstance(iter_call.model_config, MagicHSMConfig):
-                        raise TypeError(
-                            f'ModelType.MAGIC_HSM needs a MagicHSMConfig, '
-                            f'got {type(iter_call.model_config).__name__}'
-                        )
-                    return MagicHSMSequencer(iter_call.exchange).full_run(
-                        iter_call.common_config, iter_call.model_config, **iter_call.kwargs
-                    )
-                case _:
-                    raise NotImplementedError()
+            if iter_call.model_type not in REGISTRY:
+                raise NotImplementedError(f'No sequencer for {iter_call.model_type.value!r}')
+            entry = REGISTRY[iter_call.model_type]
+            # IterationCall carries the config as the ModelConfig base, so confirm it is the one
+            # this model's sequencer expects -- the TypeError the docstring promises
+            if not isinstance(iter_call.model_config, entry.config_class):
+                raise TypeError(
+                    f'{iter_call.model_type} needs a {entry.config_class.__name__}, '
+                    f'got {type(iter_call.model_config).__name__}'
+                )
+            # Jacobi rebuilds each model every iteration, with the packages routed to it
+            sequencer = entry.sequencer_class(iter_call.exchange)
+            start = perf_counter()
+            sequencer.build_model(
+                iter_call.common_config, iter_call.model_config, **iter_call.kwargs
+            )
+            build_seconds = perf_counter() - start
+            result = IterativeSequencer.solve_iteration(sequencer, **iter_call.kwargs)
+            result.timings['build'] = build_seconds
+            return result
         except Exception:
             # log here so the failure lands in the model's own log; the pool re-raises it in the
             # control process once the iteration's other tasks finish
@@ -208,16 +179,7 @@ class JacobiIterator(IterativeSequencer[JacobiConfig]):
             If a selected model has no config section (other than MAGIC's optional one) or no
             Jacobi support, or the configs cannot run together (``check_model_configs``).
         """
-        configs: dict[ModelType, ModelConfig] = {}
-        for model in resolve_models_to_run(common_config.models_to_run):
-            if model not in CONFIG_SECTIONS:
-                raise ValueError(f'The Jacobi iterator cannot run {model.value!r}')
-            section, config_cls = CONFIG_SECTIONS[model]
-            if section not in remainder and model not in OPTIONAL_SECTIONS:
-                raise ValueError(
-                    f'{model.value!r} is in models_to_run but the config has no [{section}] section'
-                )
-            configs[model] = config_cls(**remainder.get(section, {}))
+        configs = build_model_configs(resolve_models_to_run(common_config.models_to_run), remainder)
         check_model_configs(configs)
         return configs
 

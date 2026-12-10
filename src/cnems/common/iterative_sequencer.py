@@ -17,12 +17,17 @@ from abc import ABC, abstractmethod
 from collections.abc import Collection
 from enum import Enum
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
 from cnems.common.common_config import CommonConfig, ModelConfig
-from cnems.common.integrated_model_sequencer import IterationResult
+from cnems.common.integrated_model_sequencer import (
+    IntegratedModelSequencer,
+    IterationResult,
+    IterationStatus,
+)
 from cnems.common.models_modes import ModelType
 from cnems.common.update_package import ExchangeSpec
 
@@ -171,6 +176,46 @@ class IterativeSequencer[ConfigT: IterativeSequencerConfig](ABC):
             See :meth:`ExchangeSpec.build`.
         """
         return ExchangeSpec.build(self.config.exchanges, models)
+
+    @staticmethod
+    def solve_iteration(
+        sequencer: IntegratedModelSequencer[Any, Any, Any], **kwargs
+    ) -> IterationResult:
+        """Solve a built model as it stands and collect one iteration's result.
+
+        The one iteration step every scheme shares:  a scheme that holds its models calls
+        ``update_model`` and then this; one that rebuilds each iteration calls ``build_model``
+        first.  Static, so a pool worker can call it without an iterator instance.
+
+        Parameters
+        ----------
+        sequencer : IntegratedModelSequencer
+            Holds the built model.
+        **kwargs
+            Forwarded to ``solve_model``.
+
+        Returns
+        -------
+        IterationResult
+            The solve status, objective value (``None`` after an ``ERROR`` solve), the packages
+            bound for other models, and ``solve`` and ``collect`` timings.
+        """
+        start = perf_counter()
+        model_type, status = sequencer.solve_model(**kwargs)
+        solved = perf_counter()
+        # a failed solve leaves no solution loaded, so there is no objective to read
+        objective_value = (
+            None if status is IterationStatus.ERROR else sequencer.get_objective_value()
+        )
+        update_packages = sequencer.get_outbound_updates()
+        return IterationResult(
+            model_type=model_type,
+            status=status,
+            objective_value=objective_value,
+            update_packages=update_packages,
+            label=sequencer.model.label,
+            timings={'solve': solved - start, 'collect': perf_counter() - solved},
+        )
 
     @abstractmethod
     def run(

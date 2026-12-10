@@ -20,6 +20,7 @@ from pyomo.common.numeric_types import value
 
 from cnems.common.common_config import CommonConfig
 from cnems.common.integrated_model_sequencer import IterationResult, IterationStatus
+from cnems.common.iterative_sequencer import IterativeSequencer
 from cnems.common.models_modes import ModelType
 from cnems.common.update_package import (
     NG_ELEC_DEMAND_INDEX,
@@ -96,7 +97,7 @@ configs = [
     ('partial_regions', -227961456539.82, 330, 330),
 ]
 
-# the same captured objective values, keyed by case name, so the full_run tests below pin to the
+# the same captured objective values, keyed by case name, so the iteration tests below pin to the
 # numbers this table already locks in rather than to a second copy of them
 expected_costs = {name: cost for name, cost, _, _ in configs}
 
@@ -105,7 +106,7 @@ PRICE_EXCHANGE = ExchangeSpec.build(
     ['NGPricePackage'], {ModelType.ELECTRICITY, ModelType.NATURAL_GAS}
 )
 
-# the three census divisions the 'partial_regions' case runs; also used by the full_run tests,
+# the three census divisions the 'partial_regions' case runs; also used by the iteration tests,
 # which want the cheapest build that still exercises the real data path
 PARTIAL_REGIONS = ['west_south_central', 'mountain', 'pacific']
 
@@ -264,17 +265,17 @@ class TestUnservedDemand:
         assert 'demand unserved in 7 region-year(s)' in caplog.text
 
 
-class TestSequencerFullRun:
-    """``full_run`` must not present a failed solve as a successful run.
+class TestSequencerIteration:
+    """An iteration step must not present a failed solve as a successful run.
 
-    ``full_run`` is the entry point the integrator's pool workers call
+    The step (``build_model``, then ``IterativeSequencer.solve_iteration``) is what the
+    integrator's pool workers run
     (``src/cnems/integrator/jacobi/jacobi_iterator.py::driver``), and its only channel back
     to the caller is the :class:`~cnems.common.integrated_model_sequencer.IterationResult`
     it returns. A failed solve leaves no solution loaded, so reading the objective off the model
     would report a garbage number as if it were a price; these tests pin the contract that the
-    failure path reports ``ERROR`` with no objective instead.  (``full_run`` writes no result CSVs
-    at all -- postprocessing is a separate call -- so the old concern about a failed solve leaving
-    output indistinguishable from a good run is now structural rather than a check made here.)
+    failure path reports ``ERROR`` with no objective instead.  The step writes no result CSVs;
+    postprocessing is a separate call.
     """
 
     def test_reports_usable_on_success(
@@ -283,7 +284,8 @@ class TestSequencerFullRun:
         """A good solve returns a fully populated ``IterationResult``."""
         common_config, ng_config = partial_config_set
         sequencer = NGSequencer()
-        result = sequencer.full_run(common_config, ng_config)
+        sequencer.build_model(common_config, ng_config)
+        result = IterativeSequencer.solve_iteration(sequencer)
 
         assert isinstance(result, IterationResult)
         assert result.model_type is ModelType.NATURAL_GAS
@@ -306,7 +308,9 @@ class TestSequencerFullRun:
         """
         common_config, ng_config = partial_config_set
         ng_config.region_filter = ['new_england']
-        result = NGSequencer(PRICE_EXCHANGE).full_run(common_config, ng_config)
+        sequencer = NGSequencer(PRICE_EXCHANGE)
+        sequencer.build_model(common_config, ng_config)
+        result = IterativeSequencer.solve_iteration(sequencer)
 
         assert [type(p) for p in result.update_packages] == [NGPricePackage]
         package = result.update_packages[0]
@@ -322,7 +326,9 @@ class TestSequencerFullRun:
         """The partial divisions reach electricity regions that also draw on divisions not run."""
         common_config, ng_config = partial_config_set
         with pytest.raises(ValueError, match='not closed'):
-            NGSequencer(PRICE_EXCHANGE).full_run(common_config, ng_config)
+            sequencer = NGSequencer(PRICE_EXCHANGE)
+            sequencer.build_model(common_config, ng_config)
+            IterativeSequencer.solve_iteration(sequencer)
 
     def test_no_objective_read_on_solve_error(
         self, partial_config_set: tuple[CommonConfig, NGConfig], monkeypatch: pytest.MonkeyPatch
@@ -341,7 +347,8 @@ class TestSequencerFullRun:
         )
 
         sequencer = NGSequencer()
-        result = sequencer.full_run(common_config, ng_config)
+        sequencer.build_model(common_config, ng_config)
+        result = IterativeSequencer.solve_iteration(sequencer)
 
         assert result.status is IterationStatus.ERROR
         assert result.objective_value is None

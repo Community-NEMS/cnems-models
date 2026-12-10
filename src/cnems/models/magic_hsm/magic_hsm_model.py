@@ -19,9 +19,9 @@ from pydantic import ConfigDict, Field, model_validator
 
 from cnems.common.common_config import CommonConfig, ModelConfig
 from cnems.common.integrated_model import IntegratedModel
-from cnems.common.integrated_model_sequencer import (
-    IntegratedModelSequencer,
+from cnems.common.model_sequencer import (
     IterationStatus,
+    ModelSequencer,
 )
 from cnems.common.models_modes import ModelType
 from cnems.common.update_package import ExchangeSpec, UpdatePackage
@@ -119,7 +119,7 @@ class MagicHSMConfig(ModelConfig):
         return self
 
 
-class MagicHSMSequencer(IntegratedModelSequencer[MagicHSMModel, MagicHSMConfig, MagicHSMData]):
+class MagicHSMSequencer(ModelSequencer[MagicHSMModel, MagicHSMConfig, MagicHSMData]):
     """Sequencer for Magic HSM."""
 
     def __init__(self, exchange: ExchangeSpec | None = None) -> None:
@@ -131,27 +131,11 @@ class MagicHSMSequencer(IntegratedModelSequencer[MagicHSMModel, MagicHSMConfig, 
             The run's exchanges; this model's writer builds its share of them.  Omitted (a
             standalone run), the writer writes nothing.
         """
-        super().__init__()
-        exchange = exchange if exchange is not None else ExchangeSpec.empty()
-        self._model: MagicHSMModel | None = None
+        super().__init__(exchange)
         self._reader = MagicHSMUpdateReader()
         self._writer = MagicHSMUpdateWriter(
-            exchange.outbound_for(ModelType.MAGIC_HSM), exchange.crosswalks
+            self._exchange.outbound_for(ModelType.MAGIC_HSM), self._exchange.crosswalks
         )
-        self._last_status: IterationStatus | None = None
-
-    @property
-    def model(self) -> MagicHSMModel:
-        """The built model.
-
-        Raises
-        ------
-        RuntimeError
-            If accessed before :meth:`build_model`.
-        """
-        if self._model is None:
-            raise RuntimeError('MagicHSMModel was not initialized')
-        return self._model
 
     @property
     def reader(self) -> MagicHSMUpdateReader:
@@ -162,11 +146,6 @@ class MagicHSMSequencer(IntegratedModelSequencer[MagicHSMModel, MagicHSMConfig, 
     def writer(self) -> MagicHSMUpdateWriter:
         """Writes the capacity package for C-NGMM."""
         return self._writer
-
-    @property
-    def last_status(self) -> IterationStatus | None:
-        """Status of the most recent solve, or ``None`` before one."""
-        return self._last_status
 
     def build_model(
         self,
@@ -212,6 +191,7 @@ class MagicHSMSequencer(IntegratedModelSequencer[MagicHSMModel, MagicHSMConfig, 
         self._model = MagicHSMModel(
             data, model_config.price_elasticity, model_config.reference_price
         )
+        self._common_config = common_config
         return self.model
 
     def update_model(self, update_packages: Sequence[UpdatePackage], **kwargs) -> MagicHSMModel:

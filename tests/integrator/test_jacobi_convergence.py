@@ -15,7 +15,7 @@ import math
 import pytest
 from pydantic import ValidationError
 
-from cnems.common.integrated_model_sequencer import (
+from cnems.common.model_sequencer import (
     ALLOW_OUTBOUND_UPDATES,
     ALLOW_TERMINATION,
     IterationResult,

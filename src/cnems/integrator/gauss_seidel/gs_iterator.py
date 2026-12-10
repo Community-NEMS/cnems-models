@@ -15,7 +15,7 @@ routing (``route_updates``), the stopping test and the rest of the bookkeeping
 """
 
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from pathlib import Path
 from time import perf_counter
 from typing import Any
@@ -23,20 +23,19 @@ from typing import Any
 from rich.console import Console
 
 from cnems.common.common_config import CommonConfig, ModelConfig
-from cnems.common.integrated_model_sequencer import (
-    IntegratedModelSequencer,
-    IterationResult,
-    IterationStatus,
-)
 from cnems.common.iterative_sequencer import IterativeSequencer, RunStatus
 from cnems.common.log_setup import _scenario_log, setup_control_loop_logging
+from cnems.common.model_sequencer import (
+    IterationResult,
+    IterationStatus,
+    ModelSequencer,
+)
 from cnems.common.models_modes import ModelType, resolve_models_to_run
 from cnems.common.update_package import (
     HSM_CAPACITY_VALUE,
     NG_ELEC_DEMAND_VALUE,
     NG_HUB_PRICE_VALUE,
     NG_PRICE_VALUE,
-    ExchangeSpec,
     HSMSupplyCapacityPackage,
     NGElectricalDemandPackage,
     NGHubPricePackage,
@@ -50,16 +49,14 @@ from cnems.integrator.bookeeping_utilities import (
     log_progress,
     show_iteration,
 )
-from cnems.integrator.config_sections import CONFIG_SECTIONS, check_model_configs
+from cnems.integrator.config_sections import check_model_configs
 from cnems.integrator.convergence import ConvergenceTracker
 from cnems.integrator.gauss_seidel.gs_config import (
     DEFAULT_GS_CONFIG_PATH,
     GaussSeidelConfig,
 )
 from cnems.integrator.iteration_monitor import IterationMonitor
-from cnems.models.electricity.sequencer import ElectricitySequencer
-from cnems.models.magic_hsm.magic_hsm_model import MagicHSMSequencer
-from cnems.models.natural_gas.sequencer import NGSequencer
+from cnems.models.registry import REGISTRY, build_model_configs
 
 logger = logging.getLogger(__name__)
 
@@ -76,12 +73,6 @@ GS_RUNS: tuple[frozenset[ModelType], ...] = (
     frozenset({ModelType.MAGIC_HSM, ModelType.NATURAL_GAS}),
     frozenset({ModelType.MAGIC_HSM, ModelType.ELECTRICITY, ModelType.NATURAL_GAS}),
 )
-# each model's sequencer, built from the run's exchanges
-SEQUENCERS: dict[ModelType, Callable[[ExchangeSpec], IntegratedModelSequencer[Any, Any, Any]]] = {
-    ModelType.MAGIC_HSM: MagicHSMSequencer,
-    ModelType.ELECTRICITY: ElectricitySequencer,
-    ModelType.NATURAL_GAS: NGSequencer,
-}
 
 
 def exchange_summary(packages: Iterable[UpdatePackage]) -> dict[str, dict[int, float]]:
@@ -215,14 +206,7 @@ class GaussSeidelIterator(IterativeSequencer[GaussSeidelConfig]):
                 f'{[sorted(m.value for m in run) for run in GS_RUNS]}; '
                 f'models_to_run selects {sorted(m.value for m in selected)}'
             )
-        configs: dict[ModelType, ModelConfig] = {}
-        for model in GS_ORDER:
-            if model not in selected:
-                continue
-            section, config_cls = CONFIG_SECTIONS[model]
-            if section not in remainder:
-                raise ValueError(f'{model.value!r} needs a [{section}] section in the config')
-            configs[model] = config_cls(**remainder[section])
+        configs = build_model_configs((m for m in GS_ORDER if m in selected), remainder)
         check_model_configs(configs)
         return configs
 
@@ -263,8 +247,8 @@ class GaussSeidelIterator(IterativeSequencer[GaussSeidelConfig]):
 
         order = tuple(configs)
         exchange = self._build_exchange(order)
-        sequencers: dict[ModelType, IntegratedModelSequencer[Any, Any, Any]] = {
-            model: SEQUENCERS[model](exchange) for model in order
+        sequencers: dict[ModelType, ModelSequencer[Any, Any, Any]] = {
+            model: REGISTRY[model].sequencer_class(exchange) for model in order
         }
         logs = {m: common_config.output_folder / f'{m.value}.log' for m in order}
         build_seconds: dict[ModelType, float] = {}
@@ -299,7 +283,7 @@ class GaussSeidelIterator(IterativeSequencer[GaussSeidelConfig]):
                 )
                 update_seconds = perf_counter() - start
                 result = self._in_model_log(
-                    model, logs[model], 'solve', sequencers[model].solve_iteration
+                    model, logs[model], 'solve', self.solve_iteration, sequencers[model]
                 )
                 result.timings['update'] = update_seconds
                 if iteration == 1:

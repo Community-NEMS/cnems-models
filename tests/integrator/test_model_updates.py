@@ -19,6 +19,7 @@ import pytest
 from pyomo.environ import value
 
 from cnems.common.common_config import CommonConfig
+from cnems.common.iterative_sequencer import IterativeSequencer
 from cnems.common.models_modes import ModelType
 from cnems.common.update_package import (
     NG_ELEC_DEMAND_INDEX,
@@ -64,7 +65,7 @@ def test_electricity_update_and_kept_solver_match_a_rebuild() -> None:
     assert set(model.ng_fuel_adj.index_set()) == {
         key for key in model.generation_cost.index_set() if key[1] in model.tech_gas_fired
     }
-    sequencer.solve_iteration()
+    IterativeSequencer.solve_iteration(sequencer)
     solver = sequencer._opt
     region_years = sorted({(key[0], key[3]) for key in model.ng_fuel_adj})
     full = _price_package(region_years, INITIAL_NG_PRICE - 3.0)
@@ -83,8 +84,8 @@ def test_electricity_update_and_kept_solver_match_a_rebuild() -> None:
     assert sequencer.update_model([full]) is model
     assert_prices_match(full)
     stale = value(model.total_cost)  # the old dispatch priced at the new fuel cost
-    held = sequencer.solve_iteration().objective_value
-    expected = rebuilt[id(full)].solve_iteration().objective_value
+    held = IterativeSequencer.solve_iteration(sequencer).objective_value
+    expected = IterativeSequencer.solve_iteration(rebuilt[id(full)]).objective_value
     assert sequencer._opt is solver
     assert held is not None and expected is not None
     assert held < stale * (1 - 1e-4)
@@ -105,7 +106,7 @@ def test_gas_update_and_kept_solver_match_a_rebuild() -> None:
     ng_config = NGConfig(**remainder.pop('natural_gas'))
     sequencer = NGSequencer()
     model = sequencer.build_model(common, ng_config)
-    sequencer.solve_iteration()
+    IterativeSequencer.solve_iteration(sequencer)
     solver = sequencer._opt
     cells = [(str(r), int(y)) for r in model.region_analyze for y in model.year]
     burn = [1.3 * value(model.demand[r, 'electric_power', y]) for r, y in cells]
@@ -142,8 +143,8 @@ def test_gas_update_and_kept_solver_match_a_rebuild() -> None:
             assert value(model.demand[key]) == pytest.approx(
                 value(rebuilt.model.demand[key]), rel=1e-12
             )
-    held = sequencer.solve_iteration().objective_value
-    expected = rebuilt.solve_iteration().objective_value
+    held = IterativeSequencer.solve_iteration(sequencer).objective_value
+    expected = IterativeSequencer.solve_iteration(rebuilt).objective_value
     assert sequencer._opt is solver
     assert held is not None and expected is not None
     assert held == pytest.approx(expected, rel=1e-6)

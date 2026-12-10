@@ -3,26 +3,22 @@ Created as part of the C-NEMS Project.
 
 Sequencer for the electricity model.
 
-``ElectricitySequencer`` implements the ``IntegratedModelSequencer`` interface (build / update /
-solve / postprocess) so the electricity model can be driven either standalone or inside an
-integrated run. It replaces the procedural helpers previously in ``runner.py``; the module-level
-``run_elec_model`` / ``solve_elec_model`` functions are thin wrappers preserved so existing callers
-only need to repoint their import at this module.
+``ElectricitySequencer`` implements the ``ModelSequencer`` interface (build / update /
+solve / postprocess) so the electricity model can be driven either standalone (``run``) or inside
+an integrated run.
 """
 
 from collections.abc import Sequence
-from datetime import datetime
 from logging import getLogger
 
 import pyomo.environ as pyo
-from pyomo.common.timing import TicTocTimer
 from pyomo.opt import check_optimal_termination
 from pyomo.util.infeasible import log_infeasible_constraints
 
 from cnems.common.common_config import CommonConfig
-from cnems.common.integrated_model_sequencer import (
-    IntegratedModelSequencer,
+from cnems.common.model_sequencer import (
     IterationStatus,
+    ModelSequencer,
 )
 from cnems.common.models_modes import ModelType
 from cnems.common.update_package import ExchangeSpec, UpdatePackage
@@ -57,11 +53,11 @@ _LEARNING_TOLERANCE = 100.0
 _LEARNING_MAX_ITER = 20
 
 
-class ElectricitySequencer(IntegratedModelSequencer[PowerModel, ElecConfig, ParamData]):
+class ElectricitySequencer(ModelSequencer[PowerModel, ElecConfig, ParamData]):
     """Build/solve orchestration for the electricity :class:`PowerModel`.
 
     Ports the functionality formerly held by ``runner.py`` into the
-    :class:`~cnems.common.integrated_model_sequencer.IntegratedModelSequencer`
+    :class:`~cnems.common.model_sequencer.ModelSequencer`
     interface, specialized to the ``(PowerModel, ElecConfig)`` pair. The built model plus the
     configs it was built from are retained on the instance so the solve/postprocess steps can run
     without re-threading arguments.
@@ -76,18 +72,15 @@ class ElectricitySequencer(IntegratedModelSequencer[PowerModel, ElecConfig, Para
             The run's exchanges; this model's writer builds its share of them.  Omitted (a
             standalone run), the writer writes nothing.
         """
-        self._model = None
+        super().__init__(exchange)
         self._elec_config: ElecConfig | None = None
-        self._common_config: CommonConfig | None = None
         self._opt = None
-        self._last_status: IterationStatus | None = None
         # whether the current model was built with update packages; see update_model
         self._built_with_packages = False
         self._reader = ElecUpdateReader()
         self._model_reader = ElecModelUpdateReader()
-        exchange = exchange if exchange is not None else ExchangeSpec.empty()
         self._writer = ElecUpdateWriter(
-            exchange.outbound_for(ModelType.ELECTRICITY), exchange.crosswalks
+            self._exchange.outbound_for(ModelType.ELECTRICITY), self._exchange.crosswalks
         )
 
     @property
@@ -120,11 +113,6 @@ class ElectricitySequencer(IntegratedModelSequencer[PowerModel, ElecConfig, Para
         return self._writer
 
     @property
-    def last_status(self) -> IterationStatus | None:
-        """Status of the most recent solve, or ``None`` before one."""
-        return self._last_status
-
-    @property
     def elec_config(self) -> ElecConfig:
         """The electricity config the model was built from.
 
@@ -136,19 +124,6 @@ class ElectricitySequencer(IntegratedModelSequencer[PowerModel, ElecConfig, Para
         if self._elec_config is None:
             raise RuntimeError('Config is not available; call build_model() first.')
         return self._elec_config
-
-    @property
-    def common_config(self) -> CommonConfig:
-        """The common config the model was built from.
-
-        Raises
-        ------
-        RuntimeError
-            If accessed before :meth:`build_model`.
-        """
-        if self._common_config is None:
-            raise RuntimeError('Config is not available; call build_model() first.')
-        return self._common_config
 
     def load_data(
         self,
@@ -447,44 +422,3 @@ class ElectricitySequencer(IntegratedModelSequencer[PowerModel, ElecConfig, Para
         export_variables_to_csv(instance, output_dir=scenario_dir / 'variables', core_only=True)
         logger.info('Transferring tech data (ids, labels, colors) to %s', scenario_dir)
         transfer_tech_data(self.common_config.common_data_path, scenario_dir)
-
-
-def run_elec_model(common_config: CommonConfig, elec_config: ElecConfig, solve=True) -> PowerModel:
-    """Build the electricity model (and solve + postprocess if ``solve``), returning the model.
-
-    When ``solve`` is set, ``common_config.make_scenario_dir()`` must already have been called,
-    since postprocessing writes to ``common_config.output_folder``.
-    """
-    start_time = datetime.now().astimezone()
-    timer = TicTocTimer(logger=logger)
-    timer.tic('start')
-
-    sequencer = ElectricitySequencer()
-    instance = sequencer.build_model(common_config, elec_config)
-    timer.toc('build model finished')
-
-    # stop here if no solve requested...
-    if not solve:
-        return instance
-
-    _, status = sequencer.solve_model()
-    timer.toc('solve model finished')
-    logger.info('Solve complete')
-
-    if status is IterationStatus.ERROR:
-        return instance
-
-    sequencer.full_postprocess()
-
-    end_time = datetime.now().astimezone()
-    run_time = end_time - start_time
-    timer.toc('finished')
-    logger.info(
-        '\nStart Time: '
-        + datetime.strftime(start_time, '%m/%d/%Y %H:%M')
-        + ', Run Time: '
-        + str(round(run_time.total_seconds() / 60, 2))
-        + ' mins'
-    )
-
-    return instance

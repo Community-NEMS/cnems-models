@@ -17,7 +17,8 @@ import pytest
 from pyomo.common.numeric_types import value
 
 from cnems.common.common_config import CommonConfig
-from cnems.common.integrated_model_sequencer import IterationStatus
+from cnems.common.iterative_sequencer import IterativeSequencer
+from cnems.common.model_sequencer import IterationStatus
 from cnems.common.models_modes import ModelType
 from cnems.common.update_package import (
     NG_ELEC_DEMAND_INDEX,
@@ -132,15 +133,15 @@ def test_gas_demand_matches_independent_sum(mini_data: MiniModelData, build_mini
 def mini_config_pair(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mini_data: MiniModelData
 ) -> tuple[CommonConfig, ElecConfig]:
-    """Configs for a ``full_run`` on the mini model, with the loaders patched to read it."""
+    """Configs for an iteration step on the mini model, with the loaders patched to read it."""
     patch_loaders(monkeypatch, mini_data)
     return mini_configs(tmp_path, mini_data.years)
 
 
 class TestOutboundDemandPackage:
-    """``full_run`` sends the gas burn onward, in gas regions, and only after a good solve."""
+    """An iteration step sends the gas burn onward, in gas regions, and only after a good solve."""
 
-    def test_full_run_emits_crosswalked_demand(
+    def test_iteration_emits_crosswalked_demand(
         self, config_set: tuple[CommonConfig, ElecConfig]
     ) -> None:
         """One package, allocated onto gas regions with the burn total conserved.
@@ -151,7 +152,8 @@ class TestOutboundDemandPackage:
         common_config, elec_config = config_set
         elec_config = elec_config.model_copy(update={'region_filter': ['7']})
         sequencer = ElectricitySequencer(DEMAND_EXCHANGE)
-        result = sequencer.full_run(common_config, elec_config)
+        sequencer.build_model(common_config, elec_config)
+        result = IterativeSequencer.solve_iteration(sequencer)
 
         assert result.status is IterationStatus.BEST
         assert [type(p) for p in result.update_packages] == [NGElectricalDemandPackage]
@@ -173,7 +175,9 @@ class TestOutboundDemandPackage:
         """Regions 7, 8 and 9 reach gas regions that also draw on regions the run lacks."""
         common_config, elec_config = config_set
         with pytest.raises(ValueError, match='not closed'):
-            ElectricitySequencer(DEMAND_EXCHANGE).full_run(common_config, elec_config)
+            sequencer = ElectricitySequencer(DEMAND_EXCHANGE)
+            sequencer.build_model(common_config, elec_config)
+            IterativeSequencer.solve_iteration(sequencer)
 
     def test_standalone_sends_nothing(
         self, mini_data: MiniModelData, mini_config_pair: tuple[CommonConfig, ElecConfig]
@@ -181,7 +185,9 @@ class TestOutboundDemandPackage:
         """Without exchanges, as in a standalone run, the writer builds no package."""
         add_gas_ct(mini_data)
         common_config, elec_config = mini_config_pair
-        result = ElectricitySequencer().full_run(common_config, elec_config)
+        sequencer = ElectricitySequencer()
+        sequencer.build_model(common_config, elec_config)
+        result = IterativeSequencer.solve_iteration(sequencer)
 
         assert result.status is IterationStatus.BEST
         assert result.update_packages == []
@@ -200,7 +206,9 @@ class TestOutboundDemandPackage:
             'solve_model',
             lambda self, **kwargs: (ModelType.ELECTRICITY, IterationStatus.ERROR),
         )
-        result = ElectricitySequencer(DEMAND_EXCHANGE).full_run(common_config, elec_config)
+        sequencer = ElectricitySequencer(DEMAND_EXCHANGE)
+        sequencer.build_model(common_config, elec_config)
+        result = IterativeSequencer.solve_iteration(sequencer)
 
         assert result.status is IterationStatus.ERROR
         assert result.update_packages == []

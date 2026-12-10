@@ -29,7 +29,7 @@ Changes that would alter the answer itself are kept out of this comparison; §6 
 
 | Piece | Shared with Jacobi | Gauss-Seidel's own |
 |---|---|---|
-| Framework | `IterativeSequencer`, `RunStatus`, `IterationResult`, `IntegratedModelSequencer` | `GaussSeidelIterator`, `gs_config.toml`; run mode `integrated gs` |
+| Framework | `IterativeSequencer`, `RunStatus`, `IterationResult`, `ModelSequencer` | `GaussSeidelIterator`, `gs_config.toml`; run mode `integrated gs` |
 | Data exchange | `UpdatePackage` types and each model's writer, so the same quantities cross the same crosswalk | Each model also has a reader for its *built* instance, behind `update_model` |
 | Regions | The population-weighted crosswalk (`region_crosswalk.py`), checked by the writers and readers | none |
 | Routing | `route_updates`, and the resend-last-accepted rule after a failed solve | Solves in sequence: electricity, then gas |

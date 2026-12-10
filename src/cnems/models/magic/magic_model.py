@@ -14,9 +14,9 @@ from time import sleep
 
 from cnems.common.common_config import CommonConfig, ModelConfig
 from cnems.common.integrated_model import IntegratedModel
-from cnems.common.integrated_model_sequencer import (
-    IntegratedModelSequencer,
+from cnems.common.model_sequencer import (
     IterationStatus,
+    ModelSequencer,
 )
 from cnems.common.models_modes import ModelType
 from cnems.common.update_package import ExchangeSpec, UpdatePackage
@@ -73,7 +73,7 @@ class MagicConfig(ModelConfig):
         logger.info('MagicConfig initialized with %s', kwargs)
 
 
-class MagicSequencer(IntegratedModelSequencer[MagicModel, MagicConfig, None]):
+class MagicSequencer(ModelSequencer[MagicModel, MagicConfig, None]):
     """Testing Implement."""
 
     def __init__(self, exchange: ExchangeSpec | None = None):

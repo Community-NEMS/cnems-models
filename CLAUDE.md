@@ -86,8 +86,8 @@ cnems [config_path]                # or: python -m cnems [config_path]
    params are kept as plain dicts; params still needing manipulation are kept as DataFrames. Some helpers
    still live in `param_utilities.py` (`add_season_index`, `avg_by_group`, `time_map`). Inbound update
    packages are then applied to it in place by `ElecUpdateReader` (see *Update packages* below).
-4. `sequencer.py::ElectricitySequencer` implements the `IntegratedModelSequencer` ABC
-   (`src/cnems/common/integrated_model_sequencer.py`: `build_model` / `update_model` / `solve_model` /
+4. `sequencer.py::ElectricitySequencer` implements the `ModelSequencer` ABC
+   (`src/cnems/common/model_sequencer.py`: `build_model` / `update_model` / `solve_model` /
    `full_postprocess` / `iteration_postprocess`). `solve_model` returns a
    `(ModelType, IterationStatus)` tuple. Tests build models by calling
    `ElectricitySequencer().build_model(common_config, elec_config)` directly. Its data steps
@@ -114,7 +114,7 @@ cnems [config_path]                # or: python -m cnems [config_path]
 - `UpdatePackageWriter[ModelT]` (`writer.py`) — `write(model)` builds the outbound packages from a
   solved model.
 
-`IntegratedModelSequencer[ModelT, ConfigT, DataT]` requires `reader` / `writer` / `last_status`
+`ModelSequencer[ModelT, ConfigT, DataT]` requires `reader` / `writer` / `last_status`
 properties. Its concrete `get_outbound_updates` calls `writer.write(model)` only when `last_status`
 is in `ALLOW_OUTBOUND_UPDATES` (`{BEST, USABLE, PENALTY}`), which the control loop and
 monitor also screen results against. `ALLOW_TERMINATION` (`{BEST, USABLE}`) is the separate set

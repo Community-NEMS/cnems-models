@@ -23,13 +23,13 @@ from typing import Any
 from rich.console import Console
 
 from cnems.common.common_config import CommonConfig, ModelConfig
-from cnems.common.integrated_model_sequencer import (
-    IntegratedModelSequencer,
-    IterationResult,
-    IterationStatus,
-)
 from cnems.common.iterative_sequencer import IterativeSequencer, RunStatus
 from cnems.common.log_setup import _scenario_log, setup_control_loop_logging
+from cnems.common.model_sequencer import (
+    IterationResult,
+    IterationStatus,
+    ModelSequencer,
+)
 from cnems.common.models_modes import ModelType, resolve_models_to_run
 from cnems.common.update_package import (
     HSM_CAPACITY_VALUE,
@@ -247,7 +247,7 @@ class GaussSeidelIterator(IterativeSequencer[GaussSeidelConfig]):
 
         order = tuple(configs)
         exchange = self._build_exchange(order)
-        sequencers: dict[ModelType, IntegratedModelSequencer[Any, Any, Any]] = {
+        sequencers: dict[ModelType, ModelSequencer[Any, Any, Any]] = {
             model: REGISTRY[model].sequencer_class(exchange) for model in order
         }
         logs = {m: common_config.output_folder / f'{m.value}.log' for m in order}

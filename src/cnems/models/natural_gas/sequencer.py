@@ -15,11 +15,11 @@ from pyomo.common.numeric_types import value
 from pyomo.opt import SolverFactory, check_optimal_termination
 
 from cnems.common.common_config import CommonConfig, parse_config_file
-from cnems.common.integrated_model_sequencer import (
-    IntegratedModelSequencer,
-    IterationStatus,
-)
 from cnems.common.log_setup import setup_control_loop_logging
+from cnems.common.model_sequencer import (
+    IterationStatus,
+    ModelSequencer,
+)
 from cnems.common.models_modes import ModelType
 from cnems.common.update_package import ExchangeSpec, UpdatePackage
 from cnems.definitions import PROJECT_ROOT
@@ -35,7 +35,7 @@ from cnems.models.natural_gas.update_writer import NGUpdateWriter
 logger = logging.getLogger(__name__)
 
 
-class NGSequencer(IntegratedModelSequencer[NGModel, NGConfig, NGData]):
+class NGSequencer(ModelSequencer[NGModel, NGConfig, NGData]):
     """Sequencer for Natural Gas models."""
 
     def __init__(self, exchange: ExchangeSpec | None = None):

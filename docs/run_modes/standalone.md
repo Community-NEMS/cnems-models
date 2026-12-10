@@ -6,8 +6,8 @@ mode the test suite exercises.
 
 ## The Sequencer
 
-Every model is driven by a *sequencer*: a subclass of `IntegratedModelSequencer`
-(`src/cnems/common/integrated_model_sequencer.py`). It owns the built model and the configs it was
+Every model is driven by a *sequencer*: a subclass of `ModelSequencer`
+(`src/cnems/common/model_sequencer.py`). It owns the built model and the configs it was
 built from, and exposes the same small set of steps for every model:
 
 | Step                   | Purpose                                                                      |

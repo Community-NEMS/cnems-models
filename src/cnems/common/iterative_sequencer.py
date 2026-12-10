@@ -23,10 +23,10 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 from cnems.common.common_config import CommonConfig, ModelConfig
-from cnems.common.integrated_model_sequencer import (
-    IntegratedModelSequencer,
+from cnems.common.model_sequencer import (
     IterationResult,
     IterationStatus,
+    ModelSequencer,
 )
 from cnems.common.models_modes import ModelType
 from cnems.common.update_package import ExchangeSpec
@@ -178,9 +178,7 @@ class IterativeSequencer[ConfigT: IterativeSequencerConfig](ABC):
         return ExchangeSpec.build(self.config.exchanges, models)
 
     @staticmethod
-    def solve_iteration(
-        sequencer: IntegratedModelSequencer[Any, Any, Any], **kwargs
-    ) -> IterationResult:
+    def solve_iteration(sequencer: ModelSequencer[Any, Any, Any], **kwargs) -> IterationResult:
         """Solve a built model as it stands and collect one iteration's result.
 
         The one iteration step every scheme shares:  a scheme that holds its models calls
@@ -189,7 +187,7 @@ class IterativeSequencer[ConfigT: IterativeSequencerConfig](ABC):
 
         Parameters
         ----------
-        sequencer : IntegratedModelSequencer
+        sequencer : ModelSequencer
             Holds the built model.
         **kwargs
             Forwarded to ``solve_model``.

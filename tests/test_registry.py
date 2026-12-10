@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from cnems.common.common_config import CommonConfig
-from cnems.common.integrated_model_sequencer import IntegratedModelSequencer
+from cnems.common.model_sequencer import ModelSequencer
 from cnems.common.models_modes import ModelType
 from cnems.models.registry import REGISTRY, build_model_config, build_model_configs
 
@@ -23,7 +23,7 @@ def test_every_model_registered() -> None:
     """Every concrete model type has an entry, each with a sequencer and a distinct section."""
     assert set(REGISTRY) == set(ModelType) - {ModelType.ALL}
     for entry in REGISTRY.values():
-        assert issubclass(entry.sequencer_class, IntegratedModelSequencer)
+        assert issubclass(entry.sequencer_class, ModelSequencer)
     sections = [entry.section for entry in REGISTRY.values()]
     assert len(set(sections)) == len(sections)
 

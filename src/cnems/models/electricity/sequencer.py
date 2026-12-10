@@ -3,7 +3,7 @@ Created as part of the C-NEMS Project.
 
 Sequencer for the electricity model.
 
-``ElectricitySequencer`` implements the ``IntegratedModelSequencer`` interface (build / update /
+``ElectricitySequencer`` implements the ``ModelSequencer`` interface (build / update /
 solve / postprocess) so the electricity model can be driven either standalone (``run``) or inside
 an integrated run.
 """
@@ -16,9 +16,9 @@ from pyomo.opt import check_optimal_termination
 from pyomo.util.infeasible import log_infeasible_constraints
 
 from cnems.common.common_config import CommonConfig
-from cnems.common.integrated_model_sequencer import (
-    IntegratedModelSequencer,
+from cnems.common.model_sequencer import (
     IterationStatus,
+    ModelSequencer,
 )
 from cnems.common.models_modes import ModelType
 from cnems.common.update_package import ExchangeSpec, UpdatePackage
@@ -53,11 +53,11 @@ _LEARNING_TOLERANCE = 100.0
 _LEARNING_MAX_ITER = 20
 
 
-class ElectricitySequencer(IntegratedModelSequencer[PowerModel, ElecConfig, ParamData]):
+class ElectricitySequencer(ModelSequencer[PowerModel, ElecConfig, ParamData]):
     """Build/solve orchestration for the electricity :class:`PowerModel`.
 
     Ports the functionality formerly held by ``runner.py`` into the
-    :class:`~cnems.common.integrated_model_sequencer.IntegratedModelSequencer`
+    :class:`~cnems.common.model_sequencer.ModelSequencer`
     interface, specialized to the ``(PowerModel, ElecConfig)`` pair. The built model plus the
     configs it was built from are retained on the instance so the solve/postprocess steps can run
     without re-threading arguments.

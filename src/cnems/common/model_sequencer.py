@@ -122,11 +122,11 @@ class IterationResult:
         )
 
 
-class IntegratedModelSequencer[ModelT: IntegratedModel, ConfigT: ModelConfig, DataT](ABC):
+class ModelSequencer[ModelT: IntegratedModel, ConfigT: ModelConfig, DataT](ABC):
     """A sequencer for a model that may be subject to integrated runs.
 
     Generic in the model, config, and loaded-data types so an implementation can name the
-    concrete types it handles (e.g. ``IntegratedModelSequencer[PowerModel, ElecConfig,
+    concrete types it handles (e.g. ``ModelSequencer[PowerModel, ElecConfig,
     ParamData]``) without narrowing an inherited parameter type, which would be a Liskov
     violation.
 

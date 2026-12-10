@@ -17,8 +17,8 @@ import pytest
 from pyomo.common.numeric_types import value
 
 from cnems.common.common_config import CommonConfig
-from cnems.common.integrated_model_sequencer import IterationStatus
 from cnems.common.iterative_sequencer import IterativeSequencer
+from cnems.common.model_sequencer import IterationStatus
 from cnems.common.models_modes import ModelType
 from cnems.common.update_package import (
     NG_ELEC_DEMAND_INDEX,

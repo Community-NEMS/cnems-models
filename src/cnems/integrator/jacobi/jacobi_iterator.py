@@ -20,9 +20,9 @@ from typing import Any
 from rich.console import Console
 
 from cnems.common.common_config import CommonConfig, ModelConfig
-from cnems.common.integrated_model_sequencer import IterationResult
 from cnems.common.iterative_sequencer import IterativeSequencer, RunStatus
 from cnems.common.log_setup import _scenario_log, setup_control_loop_logging
+from cnems.common.model_sequencer import IterationResult
 from cnems.common.models_modes import ModelType, resolve_models_to_run
 from cnems.common.update_package import ExchangeSpec, UpdatePackage, route_updates
 from cnems.integrator.bookeeping_utilities import (

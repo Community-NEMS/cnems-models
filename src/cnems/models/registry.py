@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from cnems.common.common_config import ModelConfig
-from cnems.common.integrated_model_sequencer import IntegratedModelSequencer
+from cnems.common.model_sequencer import ModelSequencer
 from cnems.common.models_modes import ModelType
 from cnems.models.electricity.elec_config import ElecConfig
 from cnems.models.electricity.sequencer import ElectricitySequencer
@@ -36,7 +36,7 @@ class ModelEntry:
         The model's section in the run config, e.g. ``elec_config``.
     config_class : type of ModelConfig
         Built from that section.
-    sequencer_class : type of IntegratedModelSequencer
+    sequencer_class : type of ModelSequencer
         Called with the run's ``ExchangeSpec`` (or nothing, for a standalone run).
     optional : bool
         Whether the section may be omitted, in which case the config is built from defaults.
@@ -44,7 +44,7 @@ class ModelEntry:
 
     section: str
     config_class: type[ModelConfig]
-    sequencer_class: type[IntegratedModelSequencer[Any, Any, Any]]
+    sequencer_class: type[ModelSequencer[Any, Any, Any]]
     optional: bool = False
 
 

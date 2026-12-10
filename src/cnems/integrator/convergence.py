@@ -12,7 +12,7 @@ Convergence test for the Jacobi iterator:  relative objective change per model, 
 import math
 from collections.abc import Iterable
 
-from cnems.common.integrated_model_sequencer import (
+from cnems.common.model_sequencer import (
     ALLOW_OUTBOUND_UPDATES,
     ALLOW_TERMINATION,
     IterationResult,

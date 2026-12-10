@@ -19,9 +19,9 @@ from pydantic import ConfigDict, Field, model_validator
 
 from cnems.common.common_config import CommonConfig, ModelConfig
 from cnems.common.integrated_model import IntegratedModel
-from cnems.common.integrated_model_sequencer import (
-    IntegratedModelSequencer,
+from cnems.common.model_sequencer import (
     IterationStatus,
+    ModelSequencer,
 )
 from cnems.common.models_modes import ModelType
 from cnems.common.update_package import ExchangeSpec, UpdatePackage
@@ -119,7 +119,7 @@ class MagicHSMConfig(ModelConfig):
         return self
 
 
-class MagicHSMSequencer(IntegratedModelSequencer[MagicHSMModel, MagicHSMConfig, MagicHSMData]):
+class MagicHSMSequencer(ModelSequencer[MagicHSMModel, MagicHSMConfig, MagicHSMData]):
     """Sequencer for Magic HSM."""
 
     def __init__(self, exchange: ExchangeSpec | None = None) -> None:

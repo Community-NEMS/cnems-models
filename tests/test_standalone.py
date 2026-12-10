@@ -16,7 +16,7 @@ from typing import Any, ClassVar
 import pytest
 
 from cnems.common.common_config import CommonConfig
-from cnems.common.integrated_model_sequencer import IterationStatus
+from cnems.common.model_sequencer import IterationStatus
 from cnems.common.models_modes import ModelType
 from cnems.executors import standalone
 from cnems.models.magic.magic_model import MagicSequencer

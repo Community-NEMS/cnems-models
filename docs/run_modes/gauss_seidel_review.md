@@ -84,7 +84,7 @@ region coverage rules, and removed the ownership declarations in 2 as unused.
 
 ## Shared code it touches
 
-- src/cnems/common/integrated_model_sequencer.py: update_model takes update_packages; solve_iteration is
+- src/cnems/common/model_sequencer.py: update_model takes update_packages; solve_iteration is
   split from full_run; IterationResult gains a timings field. Jacobi's path through full_run is
   unchanged.
 - src/cnems/common/integrated_model.py: a regions property, which the update package writers and

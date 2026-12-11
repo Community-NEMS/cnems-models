@@ -97,7 +97,7 @@ cnems [config_path]                # or: python -m cnems [config_path]
    `ExchangeSpec`) and has one run function, `run(common_config, model_config)`: the standalone
    build → solve → postprocess sequence. Other run modes call the steps from their own layer:
    `cnems.executors` (standalone, RPS feasibility) and the iterators, which share
-   `IterativeSequencer.solve_iteration(sequencer)` (`src/cnems/common/iterative_sequencer.py`).
+   `IterativeSequencer.solve_iteration(sequencer)` (`src/cnems/integrator/iterative_sequencer.py`).
 
 ### Update packages (inter-model data exchange)
 

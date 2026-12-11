@@ -19,7 +19,6 @@ import pytest
 from pyomo.environ import value
 
 from cnems.common.common_config import CommonConfig
-from cnems.common.iterative_sequencer import IterativeSequencer
 from cnems.common.models_modes import ModelType
 from cnems.common.update_package import (
     NG_ELEC_DEMAND_INDEX,
@@ -30,6 +29,7 @@ from cnems.common.update_package import (
     NGPricePackage,
 )
 from cnems.definitions import PROJECT_ROOT
+from cnems.integrator.iterative_sequencer import IterativeSequencer
 from cnems.models.electricity.constants import INITIAL_NG_PRICE
 from cnems.models.electricity.elec_config import ElecConfig
 from cnems.models.electricity.sequencer import ElectricitySequencer

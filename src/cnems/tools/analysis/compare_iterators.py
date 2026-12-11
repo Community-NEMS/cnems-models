@@ -35,7 +35,6 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
 
 from cnems.common.common_config import parse_config_file
-from cnems.common.iterative_sequencer import IterativeSequencer
 from cnems.common.model_sequencer import (
     ALLOW_OUTBOUND_UPDATES,
     IterationResult,
@@ -46,6 +45,7 @@ from cnems.integrator.gauss_seidel.gs_iterator import (
     GaussSeidelIterator,
     exchange_summary,
 )
+from cnems.integrator.iterative_sequencer import IterativeSequencer
 from cnems.integrator.jacobi.jacobi_iterator import JacobiIterator
 
 logger = logging.getLogger(__name__)

@@ -4,7 +4,7 @@ An integrated run solves several models repeatedly, passing results between them
 round, so that each model's inputs reflect the other models' latest solutions: gas prices in the
 electricity model, electricity-sector gas burn in the natural gas model, and so on. The main
 integrated driver is `JacobiIterator` in `src/cnems/integrator/jacobi/jacobi_iterator.py`, a
-subclass of the `IterativeSequencer` base class (`src/cnems/common/iterative_sequencer.py`); an
+subclass of the `IterativeSequencer` base class (`../../src/cnems/integrator/iterative_sequencer.py`); an
 experimental Gauss-Seidel driver is described [below](#gauss-seidel-iteration-experimental). The first runs through `cnems.main` with a config whose `[common]` mode is `"integrated jacobi"`:
 
 ```sh

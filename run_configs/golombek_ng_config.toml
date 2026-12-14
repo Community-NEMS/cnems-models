@@ -1,0 +1,26 @@
+# Standalone experiment. Run with pixi run python -m cnems.models.natural_gas.ng_model_golombek
+[common]
+mode = "standalone"
+models_to_run = ["natural_gas"]
+common_data_path = "input/common"
+residential_data_path = "input/residential"
+output_path = "output"
+scenario_name = "ng_golombek"
+temporal_resolution = "default"
+aggregate_start_year = 2023
+summary_years = [2025, 2030, 2035, 2040, 2045, 2050]
+
+[golombek]
+# Annual $/MMBtu of added capacity in service. A decision first serves the next model period.
+capacity_cost_per_mmbtu = 1.00
+# Trial assumptions. First-period reference output Q0 uses 80% of existing capacity.
+# This initial nameplate stays fixed. All later capacity growth comes from investment.
+# At Q0, the intercept supplies 50% of reference marginal price P0, and each other term 25%.
+reference_utilization = 0.80
+intercept_share = 0.50
+quadratic_marginal_share = 0.25
+# Sets the quadratic coefficient only for regions whose starting Q0 is zero.
+greenfield_reference_bcf_per_year = 1000.0
+
+[golombek.inputs]
+input_path = "input/natural_gas"

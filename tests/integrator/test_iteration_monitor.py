@@ -15,7 +15,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from cnems.common.integrated_model_sequencer import IterationResult, IterationStatus
+from cnems.common.model_sequencer import IterationResult, IterationStatus
 from cnems.common.models_modes import ModelType
 from cnems.common.update_package import (
     NG_ELEC_DEMAND_VALUE,

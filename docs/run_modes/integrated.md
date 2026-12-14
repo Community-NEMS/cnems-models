@@ -97,10 +97,10 @@ flowchart TD
     I["Iteration k<br/>one <code>IterationCall</code> per model,<br/>carrying the packages routed to it"] --> P
     subgraph P ["In parallel: Pool.map(driver, calls)"]
         direction LR
-        E["Electricity<br/><code>full_run</code>"]
-        N["Natural gas<br/><code>full_run</code>"]
-        M["Magic<br/><code>full_run</code>"]
-        H["Magic HSM<br/><code>full_run</code>"]
+        E["Electricity<br/>build + <code>solve_iteration</code>"]
+        N["Natural gas<br/>build + <code>solve_iteration</code>"]
+        M["Magic<br/>build + <code>solve_iteration</code>"]
+        H["Magic HSM<br/>build + <code>solve_iteration</code>"]
     end
     P --> R["Collect <code>IterationResult</code>s<br/>status, objective, outbound packages"]
     R --> V["Record objectives<br/>print the monitor block"]
@@ -110,7 +110,8 @@ flowchart TD
     C -- yes --> Z["Return the run status<br/>and iteration results"]
 ```
 
-Within one iteration, each worker runs its model's `IntegratedModelSequencer.full_run`:
+Within one iteration, each worker (`driver`) looks up its model's sequencer in the model registry
+(`REGISTRY` in `src/cnems/models/registry.py`) and runs:
 
 1. `build_model(common_config, model_config, update_packages=...)`: load the model's inputs, then
    apply the packages routed to it (see [Inter-model Communication](#inter-model-communication)),
@@ -119,8 +120,9 @@ Within one iteration, each worker runs its model's `IntegratedModelSequencer.ful
 3. `get_objective_value()` and `get_outbound_updates()`: returned to the control process as an
    `IterationResult`.
 
-Steps 2 and 3 are `solve_iteration()`, which a driver that keeps its models calls after
-`update_model` instead of rebuilding.
+Steps 2 and 3 are `IterativeSequencer.solve_iteration(sequencer)`, the step every iteration
+scheme shares; a scheme that keeps its models calls it after `update_model` instead of
+rebuilding.
 
 Things to know about the current loop:
 
@@ -134,7 +136,7 @@ Things to know about the current loop:
   mixes with an earlier run's logs. Each worker writes a per-model log there
   (`electricity.log`, ...), and the control process writes `MAIN.log` and prints the iteration
   monitor to the console.
-- **No result files are written yet.** `full_run` doesn't call `full_postprocess`, so the scenario
+- **No result files are written yet.** The workers don't call `full_postprocess`, so the scenario
   folder ends up holding only `MAIN.log` and the per-model logs (`electricity.log`,
   `natural_gas.log`, plus `magic.log` or `magic_hsm.log` when MAGIC or MAGIC_HSM runs).
 - **The run ends** when every model with an objective has changed by less than `epsilon`,
@@ -172,8 +174,9 @@ pixi run gs-compare    # Jacobi and Gauss-Seidel on that config, side by side
 It differs from the Jacobi iterator in how the models are run, not in what they exchange:
 
 - The models are built once and held. Each iteration applies the inbound packages to the
-  built models with `update_model` and re-solves them with `solve_iteration`, and each model keeps
-  its solver between solves. Magic HSM has no solver; an update sets its held hub price.
+  built models with `update_model` and re-solves them with
+  `IterativeSequencer.solve_iteration`, and each model keeps its solver between solves. Magic HSM
+  has no solver; an update sets its held hub price.
 - The models solve in turn, Magic HSM, then electricity, then gas (`GS_ORDER`), so gas sees that
   iteration's capacity and burn.
 - Region coverage is checked by the writers and readers, as for Jacobi (see *Exchanges and

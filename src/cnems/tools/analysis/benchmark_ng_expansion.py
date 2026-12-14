@@ -18,7 +18,8 @@ from time import perf_counter
 import pandas as pd
 
 from cnems.common.common_config import CommonConfig, parse_config_file
-from cnems.common.integrated_model_sequencer import IterationStatus
+from cnems.common.iterative_sequencer import IterativeSequencer
+from cnems.common.model_sequencer import IterationStatus
 from cnems.definitions import PROJECT_ROOT
 from cnems.models.natural_gas.ng_config import NGConfig
 from cnems.models.natural_gas.sequencer import NGSequencer
@@ -50,7 +51,7 @@ def _solve_once(
                 for key, amount in model.demand.extract_values().items()
             }
         )
-    result = seq.solve_iteration(solver_name=solver)
+    result = IterativeSequencer.solve_iteration(seq, solver_name=solver)
     if result.status is IterationStatus.ERROR or result.objective_value is None:
         raise RuntimeError(f'Gas solve failed with {solver}')
     stock = 0.0

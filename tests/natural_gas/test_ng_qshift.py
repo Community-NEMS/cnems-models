@@ -12,7 +12,8 @@ from pydantic import ValidationError
 from pyomo.environ import value
 
 from cnems.common.common_config import CommonConfig
-from cnems.common.integrated_model_sequencer import IterationStatus
+from cnems.common.iterative_sequencer import IterativeSequencer
+from cnems.common.model_sequencer import IterationStatus
 from cnems.definitions import PROJECT_ROOT
 from cnems.models.natural_gas.constants import UNSERVED_DEMAND_PENALTY
 from cnems.models.natural_gas.data_validation import validate_supply_anchors
@@ -61,8 +62,11 @@ def test_shift_equals_reanchored_supply_plus_capacity_payments(
         expected_cost += stock * value(m.bcf_to_mmbtu) * cfg.qshift_cost_per_mmbtu * block_weight
         first = y + 1
 
-    assert seq.solve_iteration().status is IterationStatus.USABLE
-    assert fixed.solve_iteration(solver_name='highs').status is IterationStatus.USABLE
+    assert IterativeSequencer.solve_iteration(seq).status is IterationStatus.USABLE
+    assert (
+        IterativeSequencer.solve_iteration(fixed, solver_name='highs').status
+        is IterationStatus.USABLE
+    )
     assert value(m.total_cost) - value(ref.total_cost) == pytest.approx(expected_cost, rel=1e-6)
     assert value(m.expansion_cost) == pytest.approx(expected_cost)
     assert m.poll_gas_price() == pytest.approx(ref.poll_gas_price(), abs=1e-5)
@@ -97,7 +101,7 @@ def test_build_from_zero_when_needed_and_keep_capacity(
     for (_, sector, y), demand in m.demand.items():
         demand.set_value(100.0 if sector == 'industrial' and y == demand_year else 0.0)
 
-    assert seq.solve_iteration().status is IterationStatus.USABLE
+    assert IterativeSequencer.solve_iteration(seq).status is IterationStatus.USABLE
     build = value(m.capacity_expansion[REGION, demand_year])
     assert build > 1
     for y in m.year:
@@ -125,7 +129,7 @@ def test_expensive_build_can_be_declined(configs: tuple[CommonConfig, NGConfig])
     seq = NGSequencer()
     m = seq.build_model(common, cfg.model_copy(update={'qshift_cost_per_mmbtu': 10_000.0}))
     m.update_supply_capacity({(REGION, 'hsm', y): 0.0 for y in m.year})
-    assert seq.solve_iteration().status is IterationStatus.PENALTY
+    assert IterativeSequencer.solve_iteration(seq).status is IterationStatus.PENALTY
     for y in m.year:
         assert value(m.expansion_in_service[REGION, y]) == pytest.approx(0.0, abs=1e-6)
         assert m.poll_gas_price()[REGION, y] == pytest.approx(UNSERVED_DEMAND_PENALTY)

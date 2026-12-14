@@ -19,12 +19,12 @@ from collections.abc import Sequence
 
 from rich.console import Console
 
-from cnems.common.integrated_model_sequencer import (
+from cnems.common.iterative_sequencer import RunStatus
+from cnems.common.model_sequencer import (
     ALLOW_OUTBOUND_UPDATES,
     ALLOW_TERMINATION,
     IterationResult,
 )
-from cnems.common.iterative_sequencer import RunStatus
 from cnems.common.models_modes import ModelType
 from cnems.common.update_package import UpdatePackage
 from cnems.integrator.convergence import ConvergenceTracker

@@ -21,7 +21,7 @@ from pyomo.common.numeric_types import value
 from tabulate import tabulate
 
 from cnems.common.accounting.cost_calculators import loan_cost
-from cnems.common.integrated_model_sequencer import IterationStatus
+from cnems.common.model_sequencer import IterationStatus
 from cnems.models.electricity.data_ingestor import PARAM_SOURCES
 from cnems.models.electricity.learning import (
     calculate_cap_growth,

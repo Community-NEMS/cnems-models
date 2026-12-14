@@ -85,6 +85,7 @@ model specific section. `basic_elec_config.toml` is the smallest useful starting
 src/cnems/                  the installable package (CLI: main.py)
     models/                        one directory per sector model
     common/                        shared configuration and run sequencing
+    executors/                     single process run modes: standalone, RPS feasibility
     integrator/                    cross model coupling, in progress (data/: reference data)
     tools/analysis/                post run inspection helpers
     tools/interfaces/              Dash apps: viewer (run outputs), runner (unmaintained)

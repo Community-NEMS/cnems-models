@@ -14,9 +14,9 @@ from time import sleep
 
 from cnems.common.common_config import CommonConfig, ModelConfig
 from cnems.common.integrated_model import IntegratedModel
-from cnems.common.integrated_model_sequencer import (
-    IntegratedModelSequencer,
+from cnems.common.model_sequencer import (
     IterationStatus,
+    ModelSequencer,
 )
 from cnems.common.models_modes import ModelType
 from cnems.common.update_package import ExchangeSpec, UpdatePackage
@@ -73,7 +73,7 @@ class MagicConfig(ModelConfig):
         logger.info('MagicConfig initialized with %s', kwargs)
 
 
-class MagicSequencer(IntegratedModelSequencer[MagicModel, MagicConfig, None]):
+class MagicSequencer(ModelSequencer[MagicModel, MagicConfig, None]):
     """Testing Implement."""
 
     def __init__(self, exchange: ExchangeSpec | None = None):
@@ -85,28 +85,12 @@ class MagicSequencer(IntegratedModelSequencer[MagicModel, MagicConfig, None]):
             The run's exchanges; this model's writer builds its share of them.  Omitted (a
             standalone run), the writer writes nothing.
         """
-        super().__init__()
+        super().__init__(exchange)
         self._model_config: MagicConfig | None = None
-        self._model: MagicModel | None = None
         self._reader = MagicUpdateReader()
-        exchange = exchange if exchange is not None else ExchangeSpec.empty()
         self._writer = MagicUpdateWriter(
-            exchange.outbound_for(ModelType.MAGIC), exchange.crosswalks
+            self._exchange.outbound_for(ModelType.MAGIC), self._exchange.crosswalks
         )
-        self._last_status: IterationStatus | None = None
-
-    @property
-    def model(self) -> MagicModel:
-        """The built magic model.
-
-        Raises
-        ------
-        RuntimeError
-            If accessed before :meth:`build_model`.
-        """
-        if self._model is None:
-            raise RuntimeError('MagicModel was not initialized')
-        return self._model
 
     @property
     def reader(self) -> MagicUpdateReader:
@@ -117,11 +101,6 @@ class MagicSequencer(IntegratedModelSequencer[MagicModel, MagicConfig, None]):
     def writer(self) -> MagicUpdateWriter:
         """Writes the mock updates."""
         return self._writer
-
-    @property
-    def last_status(self) -> IterationStatus | None:
-        """Status of the most recent solve, or ``None`` before one."""
-        return self._last_status
 
     def build_model(
         self,
@@ -151,6 +130,7 @@ class MagicSequencer(IntegratedModelSequencer[MagicModel, MagicConfig, None]):
         self._reader.read(update_packages, None)
         self._model = MagicModel(sequence_number=kwargs.pop('sequence_number', 0))
         self._model_config = model_config
+        self._common_config = common_config
         return self.model
 
     def update_model(self, update_packages: Sequence[UpdatePackage], **kwargs) -> MagicModel:

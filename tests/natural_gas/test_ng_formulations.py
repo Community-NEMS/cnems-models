@@ -13,7 +13,7 @@ import pytest
 from pydantic import ValidationError
 from pyomo.environ import value
 
-from cnems.common import integrated_model_sequencer
+from cnems.common import iterative_sequencer
 from cnems.common.common_config import parse_config_file
 from cnems.definitions import PROJECT_ROOT
 from cnems.models.natural_gas.ng_config import NGConfig
@@ -90,7 +90,7 @@ def test_benchmark_clocks_are_independent(monkeypatch):
     build_clock = iter([0.0, 20.0, 30.0, 33.0])
     solve_clock = iter([0.0, 21.0, 25.0, 100.0, 107.0, 118.0])
     monkeypatch.setattr(benchmark_ng_expansion, 'perf_counter', build_clock.__next__)
-    monkeypatch.setattr(integrated_model_sequencer, 'perf_counter', solve_clock.__next__)
+    monkeypatch.setattr(iterative_sequencer, 'perf_counter', solve_clock.__next__)
     (sample,) = benchmark_ng_expansion.timed_solves(common, config, 'highs', repeats=1)
     assert sample.build_seconds == 3.0
     assert sample.solve_seconds == 7.0

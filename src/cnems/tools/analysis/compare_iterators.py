@@ -35,11 +35,11 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
 
 from cnems.common.common_config import parse_config_file
-from cnems.common.integrated_model_sequencer import (
+from cnems.common.iterative_sequencer import IterativeSequencer
+from cnems.common.model_sequencer import (
     ALLOW_OUTBOUND_UPDATES,
     IterationResult,
 )
-from cnems.common.iterative_sequencer import IterativeSequencer
 from cnems.common.models_modes import ModelType
 from cnems.integrator.convergence import relative_change
 from cnems.integrator.gauss_seidel.gs_iterator import (

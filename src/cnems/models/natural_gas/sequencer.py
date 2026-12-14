@@ -11,17 +11,18 @@ import logging
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 from pyomo.common.numeric_types import value
 from pyomo.opt import SolverFactory, check_optimal_termination
 
 from cnems.common.common_config import CommonConfig, parse_config_file
-from cnems.common.integrated_model_sequencer import (
-    IntegratedModelSequencer,
-    IterationStatus,
-)
 from cnems.common.log_setup import setup_control_loop_logging
+from cnems.common.model_sequencer import (
+    IterationStatus,
+    ModelSequencer,
+)
 from cnems.common.models_modes import ModelType
 from cnems.common.update_package import ExchangeSpec, UpdatePackage
 from cnems.definitions import PROJECT_ROOT
@@ -38,7 +39,7 @@ from cnems.models.natural_gas.update_writer import NGUpdateWriter
 logger = logging.getLogger(__name__)
 
 
-class NGSequencer(IntegratedModelSequencer[NGModel, NGConfig, NGData]):
+class NGSequencer(ModelSequencer[NGModel, NGConfig, NGData]):
     """Sequencer for Natural Gas models."""
 
     def __init__(self, exchange: ExchangeSpec | None = None):
@@ -50,26 +51,16 @@ class NGSequencer(IntegratedModelSequencer[NGModel, NGConfig, NGData]):
             The run's exchanges; this model's writer builds its share of them.  Omitted (a
             standalone run), the writer writes nothing.
         """
-        self._model = None
+        super().__init__(exchange)
         self._ng_config: NGConfig | None = None
-        self._common_config: CommonConfig | None = None
-        self._last_status: IterationStatus | None = None
         # the solver for the current model and the name it was chosen under; see solve_model
         self._opt: Any = None
         self._solver_name: str | None = None
         self._reader = NGUpdateReader()
         self._model_reader = NGModelUpdateReader()
-        exchange = exchange if exchange is not None else ExchangeSpec.empty()
         self._writer = NGUpdateWriter(
-            exchange.outbound_for(ModelType.NATURAL_GAS), exchange.crosswalks
+            self._exchange.outbound_for(ModelType.NATURAL_GAS), self._exchange.crosswalks
         )
-
-    @property
-    def model(self) -> NGModel:
-        """The built model.  Raises ``RuntimeError`` if ``build_model()`` has not run yet."""
-        if self._model is None:
-            raise RuntimeError('Model has not been built yet; call build_model() first.')
-        return self._model
 
     @property
     def reader(self) -> NGUpdateReader:
@@ -80,24 +71,6 @@ class NGSequencer(IntegratedModelSequencer[NGModel, NGConfig, NGData]):
     def writer(self) -> NGUpdateWriter:
         """Writes the gas-price package for the electricity model."""
         return self._writer
-
-    @property
-    def last_status(self) -> IterationStatus | None:
-        """Status of the most recent solve, or ``None`` before one."""
-        return self._last_status
-
-    @property
-    def common_config(self) -> CommonConfig:
-        """The common config the model was built from.
-
-        Raises
-        ------
-        RuntimeError
-            If accessed before :meth:`build_model`.
-        """
-        if self._common_config is None:
-            raise RuntimeError('Config is not available; call build_model() first.')
-        return self._common_config
 
     def build_model(
         self,
@@ -317,6 +290,7 @@ class NGSequencer(IntegratedModelSequencer[NGModel, NGConfig, NGData]):
         ``solver_name`` replaces it.
         """
         # TODO:  Clean up the comments on IterationStatus above
+        start = perf_counter()
         solver_name = kwargs.pop('solver_name', None)
         logger.debug('Requested solver: %s', solver_name)
         # keep the solver for later solves of this model; asking for another one replaces it
@@ -338,7 +312,11 @@ class NGSequencer(IntegratedModelSequencer[NGModel, NGConfig, NGData]):
             return ModelType.NATURAL_GAS, IterationStatus.ERROR
 
         self.model.solutions.load_from(results)
-        logger.info('C-NGMM: solve complete, status %s', results.solver.termination_condition)
+        logger.info(
+            'C-NGMM: solved in %.3f s, status %s',
+            perf_counter() - start,
+            results.solver.termination_condition,
+        )
 
         # A shortfall still solves, so it has to be said.  The status is PENALTY rather than
         # ERROR:  the price in a short region, the penalty within solver tolerance, is the signal
@@ -418,17 +396,9 @@ def main() -> None:
     ng_config = NGConfig(**settings)
     common_config.make_scenario_dir()
     setup_control_loop_logging(common_config.output_folder / 'run.log')
-    sequencer = NGSequencer()
-    result = sequencer.full_run(common_config, ng_config, solver_name=args.solver)
-    logger.info('Build %.3f s, solve %.3f s', result.timings['build'], result.timings['solve'])
-
-    if result.status is IterationStatus.ERROR:
-        logger.error('C-NGMM: solve failed with status %s, no results written', result.status)
+    status = NGSequencer().run(common_config, ng_config, solver_name=args.solver)
+    if status is IterationStatus.ERROR:
         sys.exit(1)
-
-    logger.info('Solved with status: %s', result.status)
-    logger.info('Objective value: %0.2f', result.objective_value)
-    sequencer.full_postprocess()
 
 
 if __name__ == '__main__':

@@ -12,7 +12,8 @@ from pydantic import ValidationError
 from pyomo.environ import Constraint, value
 
 from cnems.common.common_config import CommonConfig
-from cnems.common.integrated_model_sequencer import IterationStatus
+from cnems.common.iterative_sequencer import IterativeSequencer
+from cnems.common.model_sequencer import IterationStatus
 from cnems.definitions import PROJECT_ROOT
 from cnems.models.natural_gas.ng_config import LinearExpansionConfig, NGConfig
 from cnems.models.natural_gas.ng_model import NGModel
@@ -56,7 +57,9 @@ def test_linear_build_dispatch_and_payments(
     seq = NGSequencer()
     model = seq.build_model(common, config)
     _set_market(model, base=0, demand_by_year={2025: 100, 2030: 0})
-    assert seq.solve_iteration(solver_name=solver).status is IterationStatus.USABLE
+    assert (
+        IterativeSequencer.solve_iteration(seq, solver_name=solver).status is IterationStatus.USABLE
+    )
     output = (
         100
         * (1 + value(model.plant_fuel_frac[REGION]))
@@ -107,8 +110,14 @@ def test_stock_leaves_existing_supply_curve_fixed(configs: tuple[CommonConfig, N
         c.body.polynomial_degree() <= 1
         for c in model.component_data_objects(Constraint, active=True)
     )
-    assert seq.solve_iteration(solver_name='highs').status is IterationStatus.USABLE
-    assert baseline.solve_iteration(solver_name='highs').status is IterationStatus.USABLE
+    assert (
+        IterativeSequencer.solve_iteration(seq, solver_name='highs').status
+        is IterationStatus.USABLE
+    )
+    assert (
+        IterativeSequencer.solve_iteration(baseline, solver_name='highs').status
+        is IterationStatus.USABLE
+    )
     for key in model.q_base:
         assert value(model.q_base[key]) == value(ref.q_base[key])
     for key in model.sstep:

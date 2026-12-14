@@ -23,7 +23,7 @@ import pytest
 from pyomo.common.numeric_types import value
 
 from cnems.common.common_config import CommonConfig
-from cnems.common.integrated_model_sequencer import IterationStatus
+from cnems.common.model_sequencer import IterationStatus
 from cnems.definitions import PROJECT_ROOT
 from cnems.models.natural_gas.data import interp_by_year, load_all, load_pipeline_trade
 from cnems.models.natural_gas.ng_config import NGConfig

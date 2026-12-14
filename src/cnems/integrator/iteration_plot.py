@@ -14,7 +14,7 @@ from collections.abc import Mapping, Sequence
 from matplotlib import pyplot as plt
 from matplotlib.axes import Axes
 
-from cnems.common.integrated_model_sequencer import (
+from cnems.common.model_sequencer import (
     ALLOW_OUTBOUND_UPDATES,
     IterationResult,
 )

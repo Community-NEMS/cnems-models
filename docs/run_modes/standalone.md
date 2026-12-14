@@ -6,8 +6,8 @@ mode the test suite exercises.
 
 ## The Sequencer
 
-Every model is driven by a *sequencer*: a subclass of `IntegratedModelSequencer`
-(`src/cnems/common/integrated_model_sequencer.py`). It owns the built model and the configs it was
+Every model is driven by a *sequencer*: a subclass of `ModelSequencer`
+(`src/cnems/common/model_sequencer.py`). It owns the built model and the configs it was
 built from, and exposes the same small set of steps for every model:
 
 | Step                   | Purpose                                                                      |
@@ -18,6 +18,12 @@ built from, and exposes the same small set of steps for every model:
 | `get_objective_value`  | Report the solved objective, or `None` for a model without one               |
 | `get_outbound_updates` | Package results for other models (used only in integrated runs)              |
 
+The sequencer's one run function, `run`, is the standalone sequence of these steps. Every other
+run mode is a control block outside the sequencer that calls the steps itself: the standalone and
+RPS feasibility executors in `src/cnems/executors/`, and the iterators in `src/cnems/integrator/`.
+Each model's config section, config class and sequencer are listed once, in the model registry
+(`REGISTRY` in `src/cnems/models/registry.py`).
+
 A standalone run uses these same steps and simply passes no update packages, so the model is
 built from its input files alone. Because both run modes share the same steps, a model that runs
 correctly on its own can also run in an integrated run.
@@ -25,16 +31,18 @@ correctly on its own can also run in an integrated run.
 ## Flow of a Standalone Run
 
 The electricity model is the reference case. `cnems.main` parses the run config with
-`parse_config_file`; when its `mode` is `standalone`, it claims a scenario output folder, sets up
-the run log, and hands off to `_run_standalone`. That function first builds the config of every
-model in `models_to_run` from its section (`[elec_config]` → `ElecConfig`); if any section is
-missing or invalid, it logs each problem and fails the run before any model runs. It then drives
-each model's sequencer directly: `build_model` → `solve_model` → `full_postprocess`, skipping
-postprocessing when the solve reports `ERROR`. For the electricity model:
+`parse_config_file`; when its `mode` is `standalone`, it hands off to `run_standalone`
+(`src/cnems/executors/standalone.py`), which claims a scenario output folder and sets up the run
+log. It then builds the config of every model in `models_to_run` from the section the registry
+names (`[elec_config]` → `ElecConfig`); if any section is missing or invalid, it logs each problem
+and fails the run before any model runs. It then calls each model's `run`: `build_model` →
+`solve_model` → `full_postprocess`, skipping postprocessing when the solve reports `ERROR`. A
+failed solve doesn't stop the other models, but once they finish the run raises, so the CLI exits
+non-zero. For the electricity model:
 
 ```mermaid
 flowchart TD
-    A["Parse run config<br/><code>parse_config_file</code> → CommonConfig;<br/><code>_run_standalone</code> → ElecConfig"] --> B
+    A["Parse run config<br/><code>parse_config_file</code> → CommonConfig;<br/><code>build_model_config</code> → ElecConfig"] --> B
     subgraph build ["build_model"]
         B["Build sets<br/><code>ModelSets</code>"] --> C["Load and shape parameters<br/><code>ParamData</code>"]
         C --> D["Apply update packages<br/><code>ElecUpdateReader.read</code> (none when standalone)"]
@@ -53,7 +61,7 @@ flowchart TD
     K -- "BEST / USABLE / PENALTY" --> L["<code>full_postprocess</code><br/>log cost components, export variables to CSV"]
 ```
 
-The natural gas model has the same shape and runs through the same `_run_standalone` loop when
+The natural gas model has the same shape and runs through the same `run_standalone` loop when
 `models_to_run` includes `natural_gas` (see `run_configs/basic_ng_config.toml`), with its config
 built from the `[natural_gas]` section. `NGSequencer` runs `load_all` → `NGUpdateReader` →
 `NGModel` for the build, then a QP solve, then `report` for postprocessing.
@@ -70,8 +78,8 @@ and validation) are a separate method, `ElectricitySequencer.load_data`, which r
 
 ## RPS Feasibility Runs
 
-`mode = "rps_feasibility"` is a standalone run that stops before the build. It sets up the
-scenario folder and run log as a standalone run does, then runs `ElectricitySequencer.load_data`
+`mode = "rps_feasibility"` is a standalone run that stops before the build. Its executor,
+`run_rps_feasibility` (`src/cnems/executors/rps_feasibility.py`), sets up the scenario folder and run log as a standalone run does, then runs `ElectricitySequencer.load_data`
 with validation non-strict, writes `rps_feasibility.txt` to the scenario folder, and exits. No
 model is built or solved. It needs `electricity` in `models_to_run` and `rps_required = true`;
 other models are skipped. See

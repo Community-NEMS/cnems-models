@@ -204,6 +204,11 @@ class CommonConfig(BaseModel):
             )
         return self._output_folder
 
+    @property
+    def has_output_folder(self) -> bool:
+        """Whether :meth:`make_scenario_dir` has claimed this config's output folder."""
+        return self._output_folder is not None
+
     def make_scenario_dir(self) -> Path:
         """Claim an unused ``<output_path>/<scenario_name>`` folder, suffixing it if taken.
 

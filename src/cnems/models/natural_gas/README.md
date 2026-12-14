@@ -83,6 +83,53 @@ pixi run python -m cnems.tools.analysis.benchmark_ng_expansion --compare-all --o
 
 Use `--high-price`, `--low-price` and `--repeats` to change the experiment.
 
+### Comparing expansion models under demand growth
+
+Run the cost check on its own or run the full comparison of linear expansion, Qshift and
+the standalone Golombek prototype. The full comparison checks costs before solving.
+
+```bash
+pixi run python -m cnems.tools.analysis.benchmark_ng_growth --check-costs
+pixi run python -m cnems.tools.analysis.benchmark_ng_growth
+pixi run python -m cnems.tools.analysis.benchmark_ng_growth --capacity-cost 0.50 --growth-rates 2 4 6 --repeats 5
+```
+
+The comparison uses the calendar, input data and annual capacity rate from
+`run_configs/golombek_ng_config.toml`. The default rate is **$1.00/MMBtu of additional
+maximum annual output**. The linear model retains its separate $3.00/MMBtu operating
+charge from `linear_expansion_ng_config.toml`. Only the comparison overrides the model inputs.
+
+| Formulation | Extra maximum output per unit added | Annual rate per model unit at the default price |
+|---|---:|---:|
+| Linear | 1 | $1.00 |
+| Qshift | 1.05 × 1.15 × 1.30 = 1.56975 | $1.56975 |
+| Golombek | 1 | $1.00 |
+
+The script computes the Qshift factor from the final supply breakpoint. It checks each
+model's actual capacity payments for an extra 1 Bcf/year in service from the 2030 block
+through 2050. At the default heat content and 3% discount rate this costs $1,036,000 per
+year and $16,509,175 in present value. Each model uses the same calendar blocks, so 2030
+represents 2026–2030. The 2025 block has no new capacity in service.
+
+Each region and domestic sector follows `demand_2025 × (1 + rate)^(year − 2025)` at
+1% through 6% annual growth. This replaces the sector forecasts. Trade assumptions and
+the P0 price paths stay in place. Each model keeps its 2025 baseline supply throughout.
+Linear and Qshift start with a maximum of 1.56975 × Q0. Golombek starts at Q0 / 0.80 and
+keeps its one-period construction lag. Initial limits and production costs still differ.
+
+The default run uses Ipopt, one warm-up and three timed trials per case. Build time includes
+input loading, validation and construction. Solve time includes solver setup and solution
+loading. Scenario edits and reporting are outside both timers.
+Results go to a new `output/ng_growth_comparison` folder or the supplied `--output-dir`.
+
+| File | Contents |
+|---|---|
+| `capacity_check.csv` | Baseline limits, conversion factors and the one-unit payment check |
+| `comparison.html` | Interactive comparison of final prices, objectives, build times and solve times |
+| `annual.csv` | Regional citygate prices, the domestic-demand-weighted national price, demand, added maximum output and unserved gas by summary year |
+| `summary.csv` | Medians by growth rate and model, in seconds and present-value dollars. The objective subtracts LNG export surplus and can be negative. |
+| `solves.csv` | Individual timed trials, including solve status and the largest annual shortfall |
+
 ### Solvers (HiGHS default but with correct interface)
 
 With fixed Q0 the model is a convex **quadratic** program, which constrains

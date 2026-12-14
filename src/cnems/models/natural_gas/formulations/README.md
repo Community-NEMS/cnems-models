@@ -332,66 +332,134 @@ second-order cone constraint. The comparison uses Ipopt.
 
 ## 3. Golombek expansion with a construction lag
 
-**Investment adds physical capacity one model period later.** The standalone prototype
-uses the same gas balance and network costs. Its smooth production cost rises steeply
-near full utilization. A capacity addition can lower the cost of producing the same
-volume in a later period.
+### The logarithmic supply curve
+
+**Marginal cost.** For one region and year, let $\mathrm{PROD}$ be annual production
+and $\mathrm{CAP}_{\mathrm{G}}$ be available capacity, both in Bcf/yr. The Golombek
+supply curve gives the cost of the next unit of gas in USD/MMBtu
+([Huppmann, equation (3b), printed page 5, PDF page 7](https://d-nb.info/1192758153/34#page=7)).
+
+$$
+\mathrm{MC}_{\mathrm{G}}
+=G_{\mathrm{lin}}+2G_{\mathrm{quad}}\,\mathrm{PROD}
+-G_{\mathrm{log}}\ln\!\left(1-\frac{\mathrm{PROD}}{\mathrm{CAP}_{\mathrm{G}}}\right).
+$$
+
+The natural logarithm $\ln$ acts on the **fraction of capacity left unused**.
+As production approaches capacity, that fraction approaches zero and marginal
+cost rises without bound. Expanding capacity lowers marginal cost at the same
+positive output.
+
+**Total production cost.** Integrating the supply curve from zero to the chosen
+output at fixed capacity gives [Huppmann's equation (3a)](https://d-nb.info/1192758153/34#page=7).
+C-NGMM multiplies by $\beta$, the Bcf-to-MMBtu conversion factor, to obtain the
+region's annual production cost in USD.
+
+$$
+\begin{aligned}
+ C_{\mathrm{G}}=\beta\Big[&
+ (G_{\mathrm{lin}}+G_{\mathrm{log}})\,\mathrm{PROD}
+ +G_{\mathrm{quad}}\,\mathrm{PROD}^2\\
+ &+G_{\mathrm{log}}(\mathrm{CAP}_{\mathrm{G}}-\mathrm{PROD})
+ \ln\!\left(1-\frac{\mathrm{PROD}}{\mathrm{CAP}_{\mathrm{G}}}\right)\Big].
+\end{aligned}
+$$
+
+Both equations apply for $0\le\mathrm{PROD}<\mathrm{CAP}_{\mathrm{G}}$. They omit
+the indices $[r,y]$ for readability. The prototype sets three positive coefficients
+for each region and year before solving. Their subscripts refer to the linear,
+quadratic and logarithmic terms in total cost.
+
+| Symbol | Code | Role in marginal production cost | Units |
+|---|---|---|---|
+| $G_{\mathrm{lin}}[r,y]$ | `alpha[r,y]` | Marginal cost at zero output and positive capacity | USD/MMBtu |
+| $G_{\mathrm{quad}}[r,y]$ | `beta[r,y]` | Scales the linear increase in marginal cost with output | USD/MMBtu per (Bcf/yr) |
+| $G_{\mathrm{log}}[r,y]$ | `gamma[r,y]` | Scales the rise in cost as capacity fills | USD/MMBtu |
+
+### How investment changes the curve
+
+Golombek, Gjelsvik and Rosendahl (1995) relate production cost to capacity
+utilization. Daniel Huppmann makes capacity depend on the supplier's earlier
+investment decisions in Section 2 of
+[*Endogenous Investment Decisions in Natural Gas Equilibrium Models with Logarithmic Cost Functions*](https://d-nb.info/1192758153/34#page=5)
+(DIW Discussion Paper 1253, corrected November 29, 2012).
+
+- **Production and investment are chosen together.** In [equation (1)](https://d-nb.info/1192758153/34#page=6),
+  a price-taking supplier chooses nonnegative production and investment in each period
+  to maximize profit over the horizon. The basic problem has no cumulative reserve limit
+  or upper bound on investment.
+- **Capacity accumulates.** Each period starts with the initial capacity plus all
+  earlier investments. A build enters service one period later and remains available
+  for the rest of the horizon.
+- **Investment can pay for itself through lower production costs.** Even if demand
+  stays constant, expanding capacity can reduce the cost of supplying it in later
+  periods ([equation (3c)](https://d-nb.info/1192758153/34#page=7)).
+
+**Example.** A region producing 80 Bcf/yr with 100 Bcf/yr of capacity has 20% spare
+capacity. Expanding to 125 Bcf/yr at the same output raises that fraction to 36%.
+The multiplier on $G_{\mathrm{log}}$ in marginal cost falls from
+$-\ln(0.20)\approx1.61$ to $-\ln(0.36)\approx1.02$.
+
+The [C-NGMM prototype](../ng_model_golombek.py) uses this production curve in the
+shared gas network and minimizes discounted system cost. In Huppmann's equation (1),
+the supplier pays a one-time cost proportional to the capacity built in each period.
+The prototype charges CAPX annually on additions in service, including idle capacity.
 
 ### Investment and production constraints
 
-The prototype sets `reference_production` to the first year's Q0. Initial capacity is
-that volume divided by `reference_utilization`, which is 0.80 in the trial. The equations
-below use the component names from the [standalone model](../ng_model_golombek.py).
-
-$$
-\mathrm{base\_capacity}[r]=
-\frac{\mathrm{reference\_production}[r]}{\mathrm{reference\_utilization}}.
-$$
-
-The first year has no additions in service. The model fixes investment in the final
-year at zero because it would enter service beyond the horizon. For the comparison,
-these boundary conditions are $K[r,2025]=0$ and $E[r,2050]=0$. A build enters service
-in the next representative year.
+The prototype sets `reference_production` to the first year's Q0. The denominator
+$\mathrm{CAP}_{\mathrm{G}}[r,y]$ (`available_capacity`) in both logarithms equals
+initial capacity plus all additions in service.
 
 $$
 \begin{aligned}
- K[r,y]&=K[r,\mathrm{prev}(y)]+E[r,\mathrm{prev}(y)],\\
- \mathrm{available\_capacity}[r,y]&=\mathrm{base\_capacity}[r]+K[r,y].
+ \mathrm{base\_capacity}[r]&=
+ \frac{\mathrm{reference\_production}[r]}{\mathrm{reference\_utilization}},\\
+ \mathrm{CAP}_{\mathrm{G}}[r,y]&=\mathrm{base\_capacity}[r]+K[r,y],\\
+ K[r,y]&=\sum_{y'<y}E[r,y'].
 \end{aligned}
 $$
 
-The spare fraction keeps the logarithm defined. The model sets it to one in the first
-year of a region with zero initial capacity. The production constraint gives zero output
-whenever available capacity is zero.
+In the comparison, $K[r,2025]=0$ because no additions are in service initially.
+A 2025 investment increases available capacity from 2030 onward. The prototype
+fixes $E[r,2050]=0$ because a final-period build would enter service after the horizon.
+
+**How the solver evaluates the logarithm.** For positive capacity, the variable
+$\mathrm{SPARE}_{\mathrm{G}}[r,y]$ (`spare_fraction`) equals the argument of $\ln$
+in both equations above.
+
+$$
+\mathrm{SPARE}_{\mathrm{G}}[r,y]
+=1-\frac{\mathrm{PROD}[r,y]}{\mathrm{CAP}_{\mathrm{G}}[r,y]}.
+$$
+
+To avoid dividing by zero in regions with no capacity, the prototype enforces
+this relationship by multiplication.
 
 $$
 \begin{aligned}
- 10^{-12}&\le\mathrm{spare\_fraction}[r,y]\le1,\\
- \mathrm{PROD}[r,y]&=\mathrm{available\_capacity}[r,y]\,
- (1-\mathrm{spare\_fraction}[r,y]).
+ 10^{-12}&\le\mathrm{SPARE}_{\mathrm{G}}[r,y]\le1,\\
+ \mathrm{PROD}[r,y]&=\mathrm{CAP}_{\mathrm{G}}[r,y]\,
+ (1-\mathrm{SPARE}_{\mathrm{G}}[r,y]).
 \end{aligned}
 $$
+
+With zero capacity the constraint forces zero production and the production cost
+is zero. The prototype fixes the spare fraction to one in the first year for regions
+with no initial capacity. The lower bound of $10^{-12}$ prevents evaluation of $\ln(0)$.
 
 ### Objective
 
-The coefficient names `alpha`, `beta` and `gamma` are local to the Golombek production
-curve. The symbols $\beta$ and $\gamma[r]$ retain their C-NGMM meanings of heat conversion
-and gathering charge. In the following equations, quantities and coefficients inside
-the sum refer to the same region and year. The logarithm is natural.
+The model sums regional production costs (`annual_production_cost`) over all
+regions, with no committed production floor. It reports $\mathrm{MC}_{\mathrm{G}}$
+as `marginal_production_cost`.
 
 $$
-\begin{aligned}
- C_{\mathrm{prod}}[y]=\beta\sum_r\Big[&
- (\mathtt{alpha}+\mathtt{gamma})\,\mathrm{PROD}
- +\mathtt{beta}\,\mathrm{PROD}^2\\
- &+\mathtt{gamma}\,\mathrm{available\_capacity}\\
- &\quad\cdot\mathrm{spare\_fraction}\ln(\mathrm{spare\_fraction})\Big].
-\end{aligned}
+ C_{\mathrm{prod}}[y]=\sum_r C_{\mathrm{G}}[r,y].
 $$
 
-The smooth cost covers all production. There is no committed production floor. Annual
-capacity payments begin when additions enter service. Subject to the shared market
-constraints and the equations above, the prototype minimizes
+Subject to the shared market constraints and the equations above, the prototype
+minimizes
 
 $$
 \boxed{\begin{aligned}
@@ -402,35 +470,29 @@ $$
 \end{aligned}}
 $$
 
-At positive available capacity, the marginal production cost in USD/MMBtu is
-
-$$
-\mathrm{marginal\_production\_cost}
-=\mathtt{alpha}+2\,\mathtt{beta}\,\mathrm{PROD}
--\mathtt{gamma}\ln(\mathrm{spare\_fraction}).
-$$
-
 ### Trial calibration
 
-For a positive first-year Q0, the three marginal cost terms contribute 50%, 25% and 25%
-of P0 at the reference production volume and initial capacity. The trial uses
+The [trial settings](../../../../../run_configs/golombek_ng_config.toml) use
+`reference_utilization` of 0.80. For a positive first-year Q0, producing that volume
+with the initial capacity gives a marginal cost equal to the year's P0. The constant,
+linear and logarithmic terms contribute 50%, 25% and 25% of P0 respectively.
+These shares and the reference utilization are configurable C-NGMM assumptions.
 
 $$
 \begin{aligned}
- \mathtt{alpha}[r,y]&=0.50\,\mathrm{P0}[r,y],\\
- \mathtt{beta}[r,y]&=\frac{0.25\,\mathrm{P0}[r,y]}{2\,\mathrm{reference\_production}[r]},\\
- \mathtt{gamma}[r,y]&=\frac{0.25\,\mathrm{P0}[r,y]}{-\ln(1-\mathrm{reference\_utilization})}.
+ G_{\mathrm{lin}}[r,y]&=0.50\,\mathrm{P0}[r,y],\\
+ G_{\mathrm{quad}}[r,y]&=\frac{0.25\,\mathrm{P0}[r,y]}{2\,\mathrm{reference\_production}[r]},\\
+ G_{\mathrm{log}}[r,y]&=\frac{0.25\,\mathrm{P0}[r,y]}{-\ln(1-\mathrm{reference\_utilization})}.
 \end{aligned}
 $$
 
 When the first year's Q0 is zero, the trial substitutes 1,000 Bcf/yr for
-`reference_production` only in the formula for `beta`. The region still starts with
-zero physical capacity.
+`reference_production` only when computing $G_{\mathrm{quad}}$. The region still starts
+with zero physical capacity. A small positive first-year Q0 makes $G_{\mathrm{quad}}$
+large, so production costs in that region can still rise steeply after expansion.
 
-The comparison equalizes the cost of incremental capacity. For these inputs, initial
-Golombek capacity is 1.25 times the first year's Q0. The other two models have an initial
-production ceiling of 1.56975 times Q0. A small positive first-year Q0 makes the quadratic
-coefficient `beta` large, so production costs in that region can still rise steeply
-after expansion.
+The comparison equalizes the cost of incremental capacity. Initial Golombek capacity
+is 1.25 times the first year's Q0. The other two models have an initial production
+ceiling of 1.56975 times Q0.
 
-[Standalone Golombek model](../ng_model_golombek.py) · [Trial settings](../../../../../run_configs/golombek_ng_config.toml) · [Shared market equations in code](../ng_model.py)
+[Standalone Golombek model](../ng_model_golombek.py) · [Shared market equations in code](../ng_model.py)

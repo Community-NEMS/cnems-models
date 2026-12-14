@@ -158,8 +158,29 @@ class ModelSets:
     tech_steps: dict[str, list[int]]
     """tech -> the supply curve steps declared valid for it in tech.csv"""
 
-    def __init__(self, common_config: CommonConfig, elec_config: ElecConfig):
+    def __init__(
+        self,
+        common_config: CommonConfig,
+        elec_config: ElecConfig,
+        window_years: Collection[int] | None = None,
+    ):
+        """Build the sets from the property files and the configs.
 
+        Parameters
+        ----------
+        common_config : CommonConfig
+            Common run configuration; its ``summary_years`` are the model years.
+        elec_config : ElecConfig
+            Electricity configuration.
+        window_years : Collection[int], optional
+            A myopic window:  the summary years to keep.  The year map and weights are cut to
+            the calendar years these represent; the discount base year is not moved.
+
+        Raises
+        ------
+        ValueError
+            If a ``window_years`` entry is not a summary year.
+        """
         self.elec_config = elec_config
         # load the bulk of the data from csv property files
         set_data = load_property_data(
@@ -269,6 +290,17 @@ class ModelSets:
                 f'discount base year {self.discount_base_year} is not the first year in the '
                 f'year map ({min(self.year_map)})'
             )
+
+        # a myopic window keeps only its own years.  The discount base year stays the run's
+        # first modelling year (checked above, on the full map), so every window discounts to it
+        if window_years is not None:
+            window = set(window_years)
+            if unknown := window - set(common_config.summary_years):
+                raise ValueError(f'window years {sorted(unknown)} are not summary years')
+            self.year_map = {y: rep for y, rep in self.year_map.items() if rep in window}
+            self.year_agg_weights = {
+                rep: weight for rep, weight in self.year_agg_weights.items() if rep in window
+            }
 
         # the year-map is used as a df in some spots, so add it here
         self.year_map_df = pd.DataFrame(self.year_map.items(), columns=['year', 'Map_year'])

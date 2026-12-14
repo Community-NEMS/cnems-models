@@ -1,0 +1,87 @@
+"""
+Created as part of the C-NEMS Project.
+
+Written by:  J. F. Hyink
+Written with:  Claude Opus 5.5 (Anthropic)
+Contact:  jeff@westernspark.us
+Created on:  12/11/26
+
+Smoke test of the standalone myopic run mode on the shipped data:  every window builds and
+solves, and the ledger ends holding every analysis year.
+
+"""
+
+import tomllib
+from pathlib import Path
+
+import pytest
+
+from cnems.common.common_config import CommonConfig
+from cnems.common.myopics.myopic_index import MyopicIndexer
+from cnems.definitions import PROJECT_ROOT
+from cnems.executors.standalone_myopic import StandaloneMyopicExecutor
+from cnems.models.electricity.elec_config import ElecConfig
+from cnems.models.electricity.sequencer import ElectricitySequencer
+
+SUMMARY_YEARS = [2025, 2030, 2035, 2040, 2045, 2050]
+
+
+def myopic_configs(view: int, step: int) -> tuple[CommonConfig, ElecConfig]:
+    """Build a myopic, capacity-expansion config pair from ``basic_elec_config.toml``.
+
+    Parameters
+    ----------
+    view, step : int
+        The ``[common.myopic]`` settings.
+
+    Returns
+    -------
+    tuple[CommonConfig, ElecConfig]
+        Regions 7-9, every five years from 2025 (aggregated from 2023).
+    """
+    with open(Path(PROJECT_ROOT, 'tests/electric/basic_elec_config.toml'), 'rb') as f:
+        data = tomllib.load(f)
+    common = data['common'] | {
+        'mode': 'standalone myopic',
+        'summary_years': SUMMARY_YEARS,
+        'aggregate_start_year': 2023,
+        'myopic': {'view': view, 'step': step},
+    }
+    elec = data['elec_config'] | {'capacity_expansion': True}
+    return CommonConfig(**common), ElecConfig(**elec)
+
+
+@pytest.mark.parametrize(('view', 'step'), [(1, 1), (2, 1), (3, 2)])
+def test_myopic_smoke(view: int, step: int) -> None:
+    """Every window solves without reversion, and the ledger holds every analysis year."""
+    common_config, elec_config = myopic_configs(view, step)
+    sequencer = ElectricitySequencer()
+    sequencer.check_myopic_config(elec_config)
+
+    solved = StandaloneMyopicExecutor.run_model(sequencer, common_config, elec_config)
+
+    assert solved == list(MyopicIndexer(SUMMARY_YEARS, myopic_view=view, myopic_step=step))
+    assert sequencer.ledger.tracked_years == set(SUMMARY_YEARS)
+
+
+def test_myopic_capacity_carry() -> None:
+    """The last window's ``available_capacity`` is raised by the earlier windows' net builds."""
+    common_config, elec_config = myopic_configs(view=2, step=1)
+    sequencer = ElectricitySequencer()
+    solved = StandaloneMyopicExecutor.run_model(sequencer, common_config, elec_config)
+
+    last = solved[-1]
+    carry = sequencer.carried_capacity(last)
+    assert carry, 'expected the earlier windows to build or retire something'
+
+    _, plain = sequencer.load_data(
+        common_config, elec_config, window_years=last.included_analysis_years
+    )
+    carried = sequencer.load_window(common_config, elec_config, last)
+    before = plain.existing_capacity()
+    after = carried.existing_capacity()
+    for (region, tech, step), mw in carry.items():
+        for year in last.included_analysis_years:
+            key = (region, tech, step, year)
+            expected = max(before.get(key, 0.0) + mw, 0.0)
+            assert after.get(key, 0.0) == pytest.approx(expected), key

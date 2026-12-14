@@ -8,7 +8,8 @@ solve / postprocess) so the electricity model can be driven either standalone (`
 an integrated run.
 """
 
-from collections.abc import Sequence
+from collections import defaultdict
+from collections.abc import Collection, Mapping, Sequence
 from logging import getLogger
 
 import pyomo.environ as pyo
@@ -16,11 +17,10 @@ from pyomo.opt import check_optimal_termination
 from pyomo.util.infeasible import log_infeasible_constraints
 
 from cnems.common.common_config import CommonConfig
-from cnems.common.model_sequencer import (
-    IterationStatus,
-    ModelSequencer,
-)
+from cnems.common.model_sequencer import IterationStatus
 from cnems.common.models_modes import ModelType
+from cnems.common.myopics.myopic_index import MyopicIndex
+from cnems.common.myopics.myopic_sequencer import MyopicModelSequencer
 from cnems.common.update_package import ExchangeSpec, UpdatePackage
 from cnems.integrator.utilities import select_solver
 from cnems.models.electricity.constants import UNMET_LOAD_PENALTY_TOL
@@ -53,7 +53,7 @@ _LEARNING_TOLERANCE = 100.0
 _LEARNING_MAX_ITER = 20
 
 
-class ElectricitySequencer(ModelSequencer[PowerModel, ElecConfig, ParamData]):
+class ElectricitySequencer(MyopicModelSequencer[PowerModel, ElecConfig, ParamData]):
     """Build/solve orchestration for the electricity :class:`PowerModel`.
 
     Ports the functionality formerly held by ``runner.py`` into the
@@ -131,6 +131,8 @@ class ElectricitySequencer(ModelSequencer[PowerModel, ElecConfig, ParamData]):
         model_config: ElecConfig,
         update_packages: Sequence[UpdatePackage] | None = None,
         strict: bool | None = None,
+        window_years: Collection[int] | None = None,
+        carried_myopic_capacity: Mapping[tuple[str, str, int], float] | None = None,
     ) -> tuple[ModelSets, ParamData]:
         """Preprocess the inputs, apply the update packages, and validate the result.
 
@@ -146,6 +148,11 @@ class ElectricitySequencer(ModelSequencer[PowerModel, ElecConfig, ParamData]):
             Update Packages applied to the read-in data by :class:`ElecUpdateReader`.
         strict : bool, optional
             Overrides ``common_config.strict_validation`` when given.
+        window_years : Collection[int], optional
+            A myopic window:  load only these summary years (see :class:`ModelSets`).
+        carried_myopic_capacity : Mapping[tuple[str, str, int], float], optional
+            Net MW from earlier myopic windows, added to ``available_capacity`` (see
+            :class:`ParamData`).
 
         Returns
         -------
@@ -159,9 +166,14 @@ class ElectricitySequencer(ModelSequencer[PowerModel, ElecConfig, ParamData]):
 
         self._elec_config = model_config
         self._common_config = common_config
-        model_sets = ModelSets(common_config, model_config)
+        model_sets = ModelSets(common_config, model_config, window_years=window_years)
         logger.debug('Model set inputs produced')
-        model_params = ParamData(common_config, model_config, model_sets)
+        model_params = ParamData(
+            common_config,
+            model_config,
+            model_sets,
+            carried_myopic_capacity=carried_myopic_capacity,
+        )
         logger.debug(
             'Model parameter inputs produced with %d dataframes and %d dictionaries',
             len(model_params.param_frames),
@@ -205,11 +217,29 @@ class ElectricitySequencer(ModelSequencer[PowerModel, ElecConfig, ParamData]):
             The built, unsolved model (also retained as :attr:`model`).
 
         """
-        model_sets, model_params = self.load_data(common_config, model_config, update_packages)
+        _, model_params = self.load_data(common_config, model_config, update_packages)
+        return self.build_from_data(model_params)
 
+    def build_from_data(self, data: ParamData) -> PowerModel:
+        """Build (but do not solve) the electricity model from already-loaded data.
+
+        Parameters
+        ----------
+        data : ParamData
+            Loaded and validated parameter data, e.g. from :meth:`load_data`; its
+            ``model_sets`` and configs are the ones built from.
+
+        Returns
+        -------
+        PowerModel
+            The built, unsolved model (also retained as :attr:`model`).
+        """
         logger.info('Building model')
         instance = PowerModel(
-            model_sets, model_params, elec_config=model_config, common_config=common_config
+            data.model_sets,
+            data,
+            elec_config=data.elec_config,
+            common_config=data.common_config,
         )
         # add electricity price dual
         instance.dual = pyo.Suffix(direction=pyo.Suffix.IMPORT)
@@ -422,3 +452,129 @@ class ElectricitySequencer(ModelSequencer[PowerModel, ElecConfig, ParamData]):
         export_variables_to_csv(instance, output_dir=scenario_dir / 'variables', core_only=True)
         logger.info('Transferring tech data (ids, labels, colors) to %s', scenario_dir)
         transfer_tech_data(self.common_config.common_data_path, scenario_dir)
+
+    # ---- myopic hooks (see MyopicModelSequencer) ----
+
+    def check_myopic_config(self, model_config: ElecConfig) -> None:
+        """Reject electricity settings a myopic run does not support.
+
+        Raises
+        ------
+        ValueError
+            If expansion learning is enabled.
+        """
+        # TODO:  carry prior windows' builds into supply_curve_learning to support learning
+        if model_config.expansion_learning_type is not ExpansionLearningType.DISABLED:
+            raise ValueError(
+                'myopic runs do not yet support expansion learning; set '
+                "expansion_learning_type = 'disabled'"
+            )
+
+    def load_window(
+        self, common_config: CommonConfig, model_config: ElecConfig, mi: MyopicIndex
+    ) -> ParamData:
+        """Load the parameter data for the window's analysis years (see :meth:`load_data`).
+
+        Parameters
+        ----------
+        common_config : CommonConfig
+            Common run configuration.
+        model_config : ElecConfig
+            Electricity configuration.
+        mi : MyopicIndex
+            The window to load.
+
+        Returns
+        -------
+        ParamData
+            The validated data for ``mi.included_analysis_years``, its ``available_capacity``
+            raised by the net capacity the ledger holds from before ``mi.base_year``.
+        """
+        _, params = self.load_data(
+            common_config,
+            model_config,
+            window_years=mi.included_analysis_years,
+            carried_myopic_capacity=self.carried_capacity(mi),
+        )
+        return params
+
+    def carried_capacity(self, mi: MyopicIndex) -> dict[tuple[str, str, int], float]:
+        """Net capacity (builds less retirements) the ledger holds from before ``mi.base_year``.
+
+        Parameters
+        ----------
+        mi : MyopicIndex
+            The window about to be loaded.
+
+        Returns
+        -------
+        dict[tuple[str, str, int], float]
+            MW by ``(region, tech, step)``; empty before any window is recorded.
+        """
+        net: defaultdict[tuple[str, str, int], float] = defaultdict(float)
+        for year in sorted(self.ledger.tracked_years):
+            if year >= mi.base_year:
+                continue
+            for key, mw in self.ledger.read(year, 'capacity_builds').items():
+                net[key] += mw
+            for key, mw in self.ledger.read(year, 'capacity_retirements').items():
+                net[key] -= mw
+        if net:
+            logger.info(
+                'Carrying %0.1f MW net capacity across %d locations into window %s',
+                sum(net.values()),
+                len(net),
+                mi,
+            )
+        return dict(net)
+
+    def update_ledger(self, mi: MyopicIndex) -> None:
+        """Record the solved window's capacity builds and retirements, per analysis year.
+
+        Each year's entry is ``{(region, tech, step): MW}`` under ``'capacity_builds'`` and
+        ``'capacity_retirements'``.  Nothing is recorded without capacity expansion, since no
+        decision then carries between windows.
+
+        Parameters
+        ----------
+        mi : MyopicIndex
+            The window just solved.
+        """
+        if not self.elec_config.capacity_expansion:
+            return
+        instance = self.model
+        for name, var in (
+            ('capacity_builds', instance.capacity_builds),
+            ('capacity_retirements', instance.capacity_retirements),
+        ):
+            by_year: dict[int, dict[tuple[str, str, int], float]] = {
+                year: {} for year in mi.included_analysis_years
+            }
+            for (region, tech, step, year), v in var.items():
+                quantity = pyo.value(v, exception=False)
+                if quantity:
+                    by_year[year][region, tech, step] = quantity
+            for year, quantities in by_year.items():
+                self.ledger.update(year, name, quantities)
+
+    def capture_window_results(self, mi: MyopicIndex, status: IterationStatus) -> None:
+        """Log the accepted window's status and objective.
+
+        Parameters
+        ----------
+        mi : MyopicIndex
+            The window just accepted.
+        status : IterationStatus
+            Its solve status.
+        """
+        # TODO:  capture outputs for years before mi.step_year for sequential export
+        logger.info(
+            'Myopic window %s accepted:  status %s, objective %0.2f',
+            mi,
+            status.name,
+            self.get_objective_value(),
+        )
+
+    def postprocess_myopic_results(self) -> None:
+        """Log the years held in the ledger at the end of the run."""
+        logger.info('Myopic run complete; ledger holds years %s', sorted(self.ledger.tracked_years))

@@ -28,6 +28,7 @@ from cnems.common.accounting.accounting_config import (
     AccountingConfig,
 )
 from cnems.common.models_modes import ModelType, RunMode
+from cnems.common.myopics.myopic_config import MyopicConfig
 from cnems.definitions import PROJECT_ROOT
 
 logger = getLogger(__name__)
@@ -57,6 +58,8 @@ class CommonConfig(BaseModel):
     accounting: AccountingConfig = Field(
         default_factory=lambda: DEFAULT_ACCOUNTING_CONFIG.model_copy()
     )
+    # myopic settings from the ``[common.myopic]`` table; required by the myopic run modes only
+    myopic: MyopicConfig | None = None
     # the claimed ``<output_path>/<scenario_name>[_<n>]`` folder; set by ``make_scenario_dir``
     _output_folder: Path | None = PrivateAttr(default=None)
 
@@ -109,6 +112,23 @@ class CommonConfig(BaseModel):
             )
             logger.error(msg)
             raise ValueError(msg)
+        return self
+
+    @model_validator(mode='after')
+    def check_myopic(self) -> CommonConfig:
+        """Require ``[common.myopic]`` and at least two summary years in a myopic run mode."""
+        if self.mode is RunMode.STANDALONE_MYOPIC:
+            if self.myopic is None:
+                msg = f'run mode {self.mode.value!r} requires a [common.myopic] table'
+                logger.error(msg)
+                raise ValueError(msg)
+            if len(self.summary_years) < 2:
+                msg = (
+                    f'run mode {self.mode.value!r} needs at least two summary_years, got '
+                    f'{self.summary_years}'
+                )
+                logger.error(msg)
+                raise ValueError(msg)
         return self
 
     @property

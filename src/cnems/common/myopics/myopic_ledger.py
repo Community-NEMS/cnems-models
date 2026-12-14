@@ -28,20 +28,21 @@ class MyopicLedger:
            are likely next steps
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         """Initialize the ledger with empty cache."""
         self.tracked_years: set[int] = set()
         self.data: dict[tuple[int, str], dict] = defaultdict(dict)
 
-    def update(self, year: int, name, data: dict) -> None:
-        """Update the cache by overwriting to this year/name."""
+    def update(self, year: int, name: str, data: dict) -> None:
+        """Update the cache by overwriting to this year/name, and track the year."""
         self.data[(year, name)] = data
+        self.tracked_years.add(year)
 
     def read(self, year: int, name: str) -> dict:
         """Read the data from the ledger by year/name."""
         return self.data[(year, name)]
 
-    def clear_all(self):
+    def clear_all(self) -> None:
         """Clear all data from the ledger."""
         self.tracked_years.clear()
         self.data.clear()
@@ -54,6 +55,7 @@ class MyopicLedger:
     def drop_year(self, year: int) -> None:
         """Drop the data from the ledger by year."""
         self.tracked_years.discard(year)
-        year_keys = filter(lambda k: k[0] == year, self.data.keys())
+        # listed first:  popping while iterating the keys view would raise
+        year_keys = [key for key in self.data if key[0] == year]
         for year_key in year_keys:
             self.data.pop(year_key)

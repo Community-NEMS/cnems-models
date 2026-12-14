@@ -7,7 +7,9 @@
 - Years of Interest:
   - Base Year:  First year with data that can be processed
   - y0_learning:  Base year for learning operations
-  - y0_discounting:  NYI base year for cost discounting.  TBD if this "moves" with myopic index (talk to Cam)
+  - y0_discounting:  base year for cost discounting (`CommonConfig.discount_base_year`), the first
+    modelling year of the run.  It does NOT move with the myopic index:  every myopic window
+    discounts to the same year, so window objectives are comparable.
   - Analysis Years:  Years, not necessarily continuous, that are optimized (see more in Aggregation)
 
 ## Year Aggregation

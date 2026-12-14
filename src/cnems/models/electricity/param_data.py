@@ -13,7 +13,7 @@ held in pandas dataframes.
 """
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import TypedDict, cast
 
 import pandas as pd
@@ -108,7 +108,28 @@ class ParamData:
     param_frames: ParamFrames
     param_dicts: ParamDicts
 
-    def __init__(self, common_config: CommonConfig, elec_config: ElecConfig, model_sets: ModelSets):
+    def __init__(
+        self,
+        common_config: CommonConfig,
+        elec_config: ElecConfig,
+        model_sets: ModelSets,
+        carried_myopic_capacity: Mapping[tuple[str, str, int], float] | None = None,
+    ):
+        """Read the parameter files and shape them for the model.
+
+        Parameters
+        ----------
+        common_config : CommonConfig
+            Common run configuration.
+        elec_config : ElecConfig
+            Electricity configuration.
+        model_sets : ModelSets
+            The model's sets; its advanced indexes are built here.
+        carried_myopic_capacity : Mapping[tuple[str, str, int], float], optional
+            Net MW built (less retired) by earlier myopic windows, by ``(region, tech, step)``.
+            Added to ``available_capacity`` in every model year (see
+            :meth:`add_carried_capacity`).
+        """
         self.param_frames = ParamFrames()
         self.param_dicts = ParamDicts()
 
@@ -193,6 +214,15 @@ class ParamData:
                 len(self.param_frames['tran_limit']),
             )
 
+        # capacity carried from earlier myopic windows counts as existing, so it is added before
+        # the existing-capacity index is built
+        if carried_myopic_capacity:
+            self.param_frames['available_capacity'] = ParamData.add_carried_capacity(
+                self.param_frames['available_capacity'],
+                carried_myopic_capacity,
+                years=sorted(set(model_sets.year_map.values())),
+            )
+
         # use the available capacity and buildable capacity (cap cost)
         # to populate other sets in ModelSets
         supply_curve_index_vals = {CI(*t) for t in self.param_frames['available_capacity'].index}
@@ -235,6 +265,51 @@ class ParamData:
 
         if elec_config.rps_required:
             self._build_rps(model_sets)
+
+    @staticmethod
+    def add_carried_capacity(
+        available_capacity: DataFrame,
+        carried: Mapping[tuple[str, str, int], float],
+        years: Iterable[int],
+    ) -> DataFrame:
+        """Add carried capacity to ``available_capacity`` in each of ``years``, floored at 0.
+
+        Parameters
+        ----------
+        available_capacity : DataFrame
+            Indexed (region, tech, step, year), one MW column.
+        carried : Mapping[tuple[str, str, int], float]
+            Net MW by ``(region, tech, step)``; negative where retirements exceed builds.
+        years : Iterable[int]
+            The model years to add it in.
+
+        Returns
+        -------
+        DataFrame
+            The sum, in the same layout.  A location absent from ``available_capacity`` gains rows
+            only where its sum is positive.
+        """
+        column = available_capacity.columns[0]
+        years = list(years)
+        carry = pd.Series(
+            {(r, t, s, y): mw for (r, t, s), mw in carried.items() for y in years},
+            dtype=float,
+        )
+        carry.index = carry.index.set_names(available_capacity.index.names)
+        total = available_capacity[column].add(carry, fill_value=0.0)
+        # TODO:  track existing-capacity retirements better than clipping; a window cannot see a
+        #        later drop in the data's available capacity below what it has already retired
+        if (shortfall := -total[total < 0].sum()) > 0:
+            logger.warning(
+                'Carried myopic capacity drives available capacity negative in %d (region, tech, '
+                'step, year) entries; clipped to 0, dropping %.4g MW',
+                (total < 0).sum(),
+                shortfall,
+            )
+        total = total.clip(lower=0.0)
+        # keep every original row, but add a new location only where it holds capacity
+        total = total[total.index.isin(available_capacity.index) | (total > 0)]
+        return total.to_frame(column).sort_index()
 
     def existing_capacity(self) -> dict[tuple[str, str, int, int], float]:
         """The existing (``available_capacity``) MW as a dict.

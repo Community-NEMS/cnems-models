@@ -1,0 +1,61 @@
+# Myopic TODO (prioritized, as of 12/14/26)
+
+Deferred items and `TODO` comments from the first myopic build-out (commits `97b98f6`, `f55b679`).
+
+## High
+
+1. **Output capture and export.** `ElectricitySequencer.capture_window_results` only logs (TODO
+   there) and `postprocess_myopic_results` only logs the ledger years, so a myopic run writes no
+   result CSVs.  Capture each accepted window's outputs for years before `mi.step_year` (the
+   flowchart's "Capture Outputs [yr < MI.step]"), replace them on reversion, and export once at
+   the end.
+2. **Documentation.** Add a user page (e.g. `docs/run_modes/standalone_myopic.md`) covering the
+   run mode, the `[common.myopic]` table (`view`, `step`, `unmet_load_reversion`), windows and
+   reversion, the capacity carry and its limits, the fixed discount base year, and how to read the
+   status viewer.  Ship an example run config with it (`run_configs/` is git-ignored by default).
+3. **Tests beyond the smoke tests.** Not yet covered:
+   - reversion with a forced failure, including the backstop at the first year;
+   - `unmet_load_reversion` on and off for a PENALTY solve;
+   - `MyopicConfig` and `CommonConfig.check_myopic` validation;
+   - `ModelSets(window_years=...)`;
+   - `ParamData.add_carried_capacity` clipping;
+   - `MyopicLedger`;
+   - the viewer's error checks.
+   Prefer the mini model or a stub sequencer over the shipped data.
+4. **Cost accounting across windows.** Loan payments are costed only through the window's last
+   year (`electricity_model.py`, `last_year = max(self.year)`). Builds late in a window therefore
+   look cheaper than they are, and earlier windows' payments drop out of later objectives.
+   Decide how the costs should be counted and reported once outputs are captured (item 1).
+5. **Existing-capacity tracking.** A negative net carry is clipped to 0 (TODO in
+   `ParamData.add_carried_capacity`): a window can't see a later drop in the data's own available
+   capacity below what it has already retired.  Track the retirements of existing capacity by
+   vintage instead.  On regions 7-9, the carry was net negative (about -21 to -27 GW, mostly
+   retirements); compare against a perfect-foresight run.
+
+## Medium
+
+6. **Learning in myopic runs.** It is rejected for now (`ElectricitySequencer.check_myopic_config`,
+   TODO there).  Carry the earlier windows' builds into `supply_curve_learning`, settle `y0_learning`,
+   and check that linear learning's outer loop behaves within each window.
+7. **What the ledger carries.** Only capacity builds and retirements are carried today.  Check for
+   other year-over-year state (learning baseline, policy carry-over, others) and add it.
+8. **Status viewer polish.**
+   - Remove the throw-away `__main__` demo (TODO in `myopic_status.py`).
+   - Add overwriting rows, colour and width control.
+   - Keep solver output from mixing with the rows; `start_run_log` echoes pyomo INFO to the
+     console.
+   - A PENALTY window that can't revert shows the "Failed Solve" backstop message; give it its own
+     wording.
+
+## Low / future
+
+9. **Multi-model myopic executor** in `cnems.integrator`, and myopic hooks for the other models.
+   Includes cross-model reversion: should one model's failed solve revert another, or keep it in
+   stasis until the failed model catches up?
+10. **Update packages in myopic runs.** `load_window` and `build_from_data` don't apply inbound
+    `UpdatePackage`s yet.
+11. **Load-once Baseline Data.** Each window re-reads the CSVs (about 3 s each on the shipped data).
+    Load once and filter per window, as in the flowchart, if run time matters.
+12. **Ledger storage.** It's an in-memory dict.  Move it to a cache database or disk store if it
+    grows.  Also, `MyopicLedger.read` creates an empty entry for a missing key (it's a
+    `defaultdict`).

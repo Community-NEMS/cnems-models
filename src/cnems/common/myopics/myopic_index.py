@@ -193,6 +193,11 @@ class MyopicIndexer:
             self._build(base_idx) for base_idx in range(0, self.num_years, self.myopic_step)
         )
 
+    @property
+    def analysis_years(self) -> tuple[int, ...]:
+        """All analysis years, sorted."""
+        return self._analysis_years
+
     def __iter__(self) -> Iterator[MyopicIndex]:
         """
         Iterate the sequence of indexes from the start.

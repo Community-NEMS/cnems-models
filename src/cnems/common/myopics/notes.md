@@ -141,3 +141,50 @@ Models that are myopic-capable need:
 - Ability to handle external model signals?
   - Could 1 model's failed solve induce reversion in another
   - Minimally, the unafflicted model should likely stay "in stasis" until the afflicted model catches up
+
+## Status Viewer
+
+`MyopicStatusViewer` (`myopic_status.py`) prints a scrolling grid of the myopic steps as they
+start, one column per analysis year.  Below is a run with view 3 and step 1 in which the window
+based at 2040 fails once and is reverted.  RWND shows the years actually dropped from the ledger;
+an injected message starts at the failed window's base year.
+
+```text
+                  Myopic Iteration Status
+
+        2030    2035    2040    2045    2050    2055
+
+ELEC    LOAD    LOAD    LOAD
+ELEC    SOLV    SOLV    SOLV
+ELEC    RCRD    RCRD    RCRD
+ELEC            RWND    RWND
+ELEC            LOAD    LOAD    LOAD
+ELEC            UPDT    UPDT    UPDT
+ELEC            SOLV    SOLV    SOLV
+ELEC            RCRD    RCRD    RCRD
+ELEC                    RWND    RWND
+ELEC                    LOAD    LOAD    LOAD
+ELEC                    UPDT    UPDT    UPDT
+ELEC                    SOLV    SOLV    SOLV
+ELEC                    Failed Solve:  Reverting
+ELEC            RWND
+ELEC            LOAD    LOAD    LOAD    LOAD
+ELEC            UPDT    UPDT    UPDT    UPDT
+ELEC            SOLV    SOLV    SOLV    SOLV
+ELEC            RCRD    RCRD    RCRD    RCRD
+ELEC                            RWND    RWND
+ELEC                            LOAD    LOAD    LOAD
+ELEC                            UPDT    UPDT    UPDT
+ELEC                            SOLV    SOLV    SOLV
+ELEC                            RCRD    RCRD    RCRD
+ELEC                                    RWND    RWND
+ELEC                                    LOAD    LOAD
+ELEC                                    UPDT    UPDT
+ELEC                                    SOLV    SOLV
+ELEC                                    RCRD    RCRD
+ELEC                                            RWND
+ELEC                                            LOAD
+ELEC                                            UPDT
+ELEC                                            SOLV
+ELEC                                            RCRD
+```

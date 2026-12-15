@@ -64,14 +64,20 @@ class MyopicModelSequencer[ModelT: IntegratedModel, ConfigT: ModelConfig, DataT]
             In an override, if ``model_config`` holds an unsupported setting.
         """
 
-    def rewind_ledger(self, mi: MyopicIndex) -> None:
+    def rewind_ledger(self, mi: MyopicIndex) -> list[int]:
         """Drop the ledger's years from ``mi.base_year`` on, which ``mi`` is about to re-solve.
 
         Called before each window, so the one rule covers a forward step, overlapping windows
         (``step < view``) and a reverted window.
+
+        Returns
+        -------
+        list[int]
+            The years dropped, sorted; empty if the ledger held none.
         """
-        stale = [year for year in self._ledger.tracked_years if year >= mi.base_year]
+        stale = sorted(year for year in self._ledger.tracked_years if year >= mi.base_year)
         self._ledger.drop_years(stale)
+        return stale
 
     def needs_reversion(self, status: IterationStatus) -> bool:
         """Whether a window solved with ``status`` must be reverted rather than accepted.

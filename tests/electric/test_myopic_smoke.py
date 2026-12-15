@@ -11,13 +11,16 @@ solves, and the ledger ends holding every analysis year.
 
 """
 
+import io
 import tomllib
 from pathlib import Path
 
 import pytest
 
 from cnems.common.common_config import CommonConfig
+from cnems.common.models_modes import ModelType
 from cnems.common.myopics.myopic_index import MyopicIndexer
+from cnems.common.myopics.myopic_status import MyopicStatusViewer
 from cnems.definitions import PROJECT_ROOT
 from cnems.executors.standalone_myopic import StandaloneMyopicExecutor
 from cnems.models.electricity.elec_config import ElecConfig
@@ -53,22 +56,37 @@ def myopic_configs(view: int, step: int) -> tuple[CommonConfig, ElecConfig]:
 
 @pytest.mark.parametrize(('view', 'step'), [(1, 1), (2, 1), (3, 2)])
 def test_myopic_smoke(view: int, step: int) -> None:
-    """Every window solves without reversion, and the ledger holds every analysis year."""
+    """Every window solves without reversion and is shown once; the ledger ends full.
+
+    The viewer shows one LOAD/SOLV/RCRD row per window, and a UPDT row for every window after the
+    first; the ledger ends holding every analysis year.
+    """
     common_config, elec_config = myopic_configs(view, step)
     sequencer = ElectricitySequencer()
     sequencer.check_myopic_config(elec_config)
+    out = io.StringIO()
+    viewer = MyopicStatusViewer(SUMMARY_YEARS, stream=out)
 
-    solved = StandaloneMyopicExecutor.run_model(sequencer, common_config, elec_config)
+    solved = StandaloneMyopicExecutor.run_model(
+        sequencer, ModelType.ELECTRICITY, common_config, elec_config, viewer=viewer
+    )
 
     assert solved == list(MyopicIndexer(SUMMARY_YEARS, myopic_view=view, myopic_step=step))
     assert sequencer.ledger.tracked_years == set(SUMMARY_YEARS)
+    rows = out.getvalue().splitlines()
+    for code in ('LOAD', 'SOLV', 'RCRD'):
+        assert sum(row.split()[1] == code for row in rows) == len(solved), code
+    # every window after the first carries the earlier windows' decisions
+    assert sum(row.split()[1] == 'UPDT' for row in rows) == len(solved) - 1
 
 
 def test_myopic_capacity_carry() -> None:
     """The last window's ``available_capacity`` is raised by the earlier windows' net builds."""
     common_config, elec_config = myopic_configs(view=2, step=1)
     sequencer = ElectricitySequencer()
-    solved = StandaloneMyopicExecutor.run_model(sequencer, common_config, elec_config)
+    solved = StandaloneMyopicExecutor.run_model(
+        sequencer, ModelType.ELECTRICITY, common_config, elec_config
+    )
 
     last = solved[-1]
     carry = sequencer.carried_capacity(last)

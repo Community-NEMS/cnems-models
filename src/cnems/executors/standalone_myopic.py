@@ -12,15 +12,18 @@ by window over the summary years (see ``common/myopics/CEMM myopic flow.pdf``).
 
 import logging
 from collections import deque
+from collections.abc import Collection
 from time import perf_counter
 from typing import Any
 
 from pydantic import ValidationError
 
 from cnems.common.common_config import CommonConfig, ModelConfig
+from cnems.common.model_sequencer import IterationStatus
 from cnems.common.models_modes import ModelType, resolve_models_to_run
 from cnems.common.myopics.myopic_index import MyopicIndex, MyopicIndexer
 from cnems.common.myopics.myopic_sequencer import MyopicModelSequencer
+from cnems.common.myopics.myopic_status import MyopicStatus, MyopicStatusViewer, StatusInject
 from cnems.executors.run_log import start_run_log
 from cnems.models.registry import REGISTRY, build_model_config
 
@@ -65,9 +68,11 @@ class StandaloneMyopicExecutor:
         # only electricity discounts costs
         start_run_log(common_config, debug=debug, discounts=ModelType.ELECTRICITY in models)
         runs = self._prepare(models, remainder)
+        viewer = MyopicStatusViewer(common_config.summary_years)
+        viewer.write_header()
         for model_type, sequencer, model_config in runs:
             logger.info('Running %s standalone myopic', model_type)
-            self.run_model(sequencer, common_config, model_config)
+            self.run_model(sequencer, model_type, common_config, model_config, viewer=viewer)
 
     @staticmethod
     def _prepare(
@@ -112,16 +117,18 @@ class StandaloneMyopicExecutor:
                 logger.error('%s: %s', model_type, e)
                 failed.append(model_type)
         if failed:
-            msg = f'Config problems for {[m.value for m in failed]}; no models were run'
+            msg = f'Config problems for {[m.value for m in failed]}; no models were run.'
             logger.error(msg)
-            raise ValueError(msg)
+            raise ValueError(msg + ' See log file for details.')
         return runs
 
     @staticmethod
     def run_model(
         sequencer: MyopicModelSequencer[Any, Any, Any],
+        model_type: ModelType,
         common_config: CommonConfig,
         model_config: ModelConfig,
+        viewer: MyopicStatusViewer | None = None,
     ) -> list[MyopicIndex]:
         """Solve one model window by window over the summary years.
 
@@ -129,10 +136,14 @@ class StandaloneMyopicExecutor:
         ----------
         sequencer : MyopicModelSequencer
             The model's sequencer, with an empty ledger.
+        model_type : ModelType
+            The model being run, for the viewer's row labels.
         common_config : CommonConfig
             Common run configuration with ``myopic`` settings.
         model_config : ModelConfig
             The model's config.
+        viewer : MyopicStatusViewer, optional
+            Shown each step as it starts; nothing is shown without one.
 
         Returns
         -------
@@ -160,13 +171,34 @@ class StandaloneMyopicExecutor:
             myopic.view,
             myopic.step,
         )
+        # generate all of the MI's from the indexer and queue them up
         queue: deque[MyopicIndex] = deque(indexer.indexes)
         solved: list[MyopicIndex] = []
+
+        def show(years: Collection[int], step: MyopicStatus) -> None:
+            """Show ``step`` starting over ``years``, if there is a viewer."""
+            if viewer is not None:
+                viewer.write_status(model_type, years, step)
+
+        def inject(injection: StatusInject, base_year: int) -> None:
+            """Show ``injection`` at ``base_year``, if there is a viewer."""
+            if viewer is not None:
+                viewer.write_inject(model_type, injection, base_year)
+
         while queue:
             mi = queue.popleft()
+            window = mi.included_analysis_years
             start = perf_counter()
-            sequencer.rewind_ledger(mi)
+            logger.info('Processing window: %s', mi)
+            if dropped := sequencer.rewind_ledger(mi):
+                show(dropped, MyopicStatus.RWND)
+            show(window, MyopicStatus.LOAD)
+            # the carry is applied inside load_window; after the rewind, any year the ledger still
+            # holds is before the base year, so there is something to carry
+            if sequencer.ledger.tracked_years:
+                show(window, MyopicStatus.UPDT)
             data = sequencer.load_window(common_config, model_config, mi)
+            show(window, MyopicStatus.SOLV)
             sequencer.build_from_data(data)
             _, status = sequencer.solve_model()
             solved.append(mi)
@@ -178,14 +210,25 @@ class StandaloneMyopicExecutor:
                 perf_counter() - start,
             )
             if sequencer.needs_reversion(status):
+                # manufacture a reverted MI from this one
                 reverted = mi.revert()
                 if reverted is None:
+                    inject(StatusInject.FAIL_BACKSTOPPED, mi.base_year)
                     msg = f'{label}: window {mi} failed ({status.name}) and cannot be reverted'
                     logger.error(msg)
                     raise RuntimeError(msg)
+                inject(
+                    StatusInject.PENALTY_REVERT
+                    if status is IterationStatus.PENALTY
+                    else StatusInject.FAIL_REVERT,
+                    mi.base_year,
+                )
                 logger.warning('%s: reverting window %s to %s', label, mi, reverted)
                 queue.appendleft(reverted)
                 continue
+            if status is IterationStatus.PENALTY:
+                inject(StatusInject.PENALTY_CONTINUE, mi.base_year)
+            show(window, MyopicStatus.RCRD)
             sequencer.update_ledger(mi)
             sequencer.capture_window_results(mi, status)
         sequencer.postprocess_myopic_results()

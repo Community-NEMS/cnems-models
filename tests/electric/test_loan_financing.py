@@ -230,3 +230,33 @@ def test_aggregated_build_financed_from_block_start(
     assert expected != pytest.approx(from_rep_year)
 
     assert value(model.capacity_expansion_cost) == pytest.approx(expected)
+
+
+def test_myopic_window_finances_through_run_horizon(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mini_data: MiniModelData
+) -> None:
+    """A build in a myopic window holding only 2030 is paid through 2031, the run's last year."""
+    accounting = DEFAULT_ACCOUNTING_CONFIG.model_copy(update={'min_loan_payments': 1})
+    add_solar_expansion(mini_data)
+    patch_loaders(monkeypatch, mini_data)
+    common_config, elec_config = mini_configs(tmp_path, mini_data.years, capacity_expansion=True)
+    common_config.accounting = accounting
+    sequencer = ElectricitySequencer()
+    _, params = sequencer.load_data(common_config, elec_config, window_years=[2030])
+    model = sequencer.build_from_data(params)
+
+    assert list(model.year) == [2030]
+    assert value(model.discount_base_year) == 2030
+    assert value(model.horizon_end_year) == 2031
+    builds = {('R1', 'Solar', 1, 2030): 40.0, ('R2', 'Solar', 1, 2030): 100.0}
+    assert set(model.capacity_builds) == set(builds)
+    for key, var in model.capacity_builds.items():
+        var.set_value(builds[key])
+
+    overnight = sum(builds.values()) * CAPITAL_COST
+    expected = _hand_dlc(accounting, overnight, vintage=2030, payments=2, p_0=2030)
+    # guard: stopping at the window's own last year would count one payment
+    window_only = _hand_dlc(accounting, overnight, vintage=2030, payments=1, p_0=2030)
+    assert expected != pytest.approx(window_only)
+
+    assert value(model.capacity_expansion_cost) == pytest.approx(expected)

@@ -157,6 +157,15 @@ class CommonConfig(BaseModel):
             return self.aggregate_start_year
         return self.summary_years[0]
 
+    @property
+    def horizon_end_year(self) -> int:
+        """Last calendar year represented; loan payments are costed through its end.
+
+        The last summary year, since aggregation maps each block onto its last year.  Like
+        :attr:`discount_base_year`, it is fixed for the run, myopic windows included.
+        """
+        return self.summary_years[-1]
+
     @model_validator(mode='after')
     def check_paths(self):
         """Resolve the common-data/output/residential paths against PROJECT_ROOT.

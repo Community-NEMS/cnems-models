@@ -283,6 +283,7 @@ class ModelSets:
             self.year_map = {y: y for y in common_config.summary_years}
             self.year_agg_weights = dict.fromkeys(common_config.summary_years, 1)
 
+        # internalize the base/end year for discounting and check them...
         # costs are discounted to the start of the first calendar year represented
         self.discount_base_year: int = common_config.discount_base_year
         if self.discount_base_year != min(self.year_map):
@@ -290,9 +291,17 @@ class ModelSets:
                 f'discount base year {self.discount_base_year} is not the first year in the '
                 f'year map ({min(self.year_map)})'
             )
+        # loan payments are costed through the end of the last calendar year represented
+        self.horizon_end_year: int = common_config.horizon_end_year
+        if self.horizon_end_year != max(self.year_map):
+            raise ValueError(
+                f'horizon end year {self.horizon_end_year} is not the last year in the year map '
+                f'({max(self.year_map)})'
+            )
 
-        # a myopic window keeps only its own years.  The discount base year stays the run's
-        # first modelling year (checked above, on the full map), so every window discounts to it
+        # a myopic window keeps only its own years.  The discount base year and horizon end year
+        # stay the run's first and last modelling years (checked above, on the full map), so every
+        # window discounts to the same year and costs its loans over the same horizon
         if window_years is not None:
             window = set(window_years)
             if unknown := window - set(common_config.summary_years):

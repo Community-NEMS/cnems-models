@@ -10,6 +10,9 @@
   - y0_discounting:  base year for cost discounting (`CommonConfig.discount_base_year`), the first
     modelling year of the run.  It does NOT move with the myopic index:  every myopic window
     discounts to the same year, so window objectives are comparable.
+  - Horizon end:  last calendar year represented (`CommonConfig.horizon_end_year`, the last summary
+    year).  Loan payments are costed through it, and like `y0_discounting` it does NOT move with
+    the myopic index, so a build late in a window is not costed as if the run ended there.
   - Analysis Years:  Years, not necessarily continuous, that are optimized (see more in Aggregation)
 
 ## Year Aggregation

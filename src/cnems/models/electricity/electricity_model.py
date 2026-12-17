@@ -455,6 +455,9 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
         # terms carry the block's mean discount factor beside its weight.
         acct = common_config.accounting
         self.discount_base_year = pyo.Param(initialize=model_sets.discount_base_year)
+        # the run's last calendar year:  loan payments are costed through it, even in a myopic
+        # window that ends earlier
+        self.horizon_end_year = pyo.Param(initialize=model_sets.horizon_end_year)
         base_year = model_sets.discount_base_year
         self.discount_factor_year = pyo.Param(
             self.year,
@@ -883,9 +886,10 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
 
         # if capacity expansion is on
         if elec_config.capacity_expansion:
-            # builds are financed by a loan; only its payments within the horizon are costed,
-            # discounted to the start of `discount_base_year` (see `loan_cost`)
-            last_year = max(self.year)
+            # builds are financed by a loan; only its payments within the horizon (through
+            # `horizon_end_year`) are costed, discounted to the start of `discount_base_year`
+            # (see `loan_cost`)
+            last_year = model_sets.horizon_end_year
 
             def discounted_loan_cost(capacity: Any, unit_cost: Any, year: int) -> Any:
                 """Discounted loan cost (DLC) of ``capacity * unit_cost`` built in ``year``.
@@ -893,7 +897,8 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
                 A representative year stands for its block of calendar years (``weight_year``)
                 and its capacity serves the whole block, so the loan begins in the block's first
                 year.  Without aggregation the block is ``year`` alone.  Payments are counted in
-                every calendar year through the last model year, all of which are represented.
+                every calendar year through ``horizon_end_year``, the run's last year, which a
+                myopic window may end before.
 
                 Parameters
                 ----------

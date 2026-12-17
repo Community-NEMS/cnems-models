@@ -41,7 +41,8 @@ Myopic settings (`view`, `step`, `unmet_load_reversion`) are a `MyopicConfig`
 (`src/cnems/common/myopics/myopic_config.py`) read from a `[common.myopic]` table, required only by
 `RunMode.STANDALONE_MYOPIC`. A myopic run solves the summary years window by window
 (`MyopicModelSequencer` hooks, driven by `StandaloneMyopicExecutor`); every window discounts to the
-run's `discount_base_year`. See `run_configs/*.toml` and `tests/electric/basic_elec_config.toml` for
+run's `discount_base_year` and costs loan payments through the run's `horizon_end_year` (the last
+summary year), not the window's own last year. See `run_configs/*.toml` and `tests/electric/basic_elec_config.toml` for
 working examples.
 
 ## Commands

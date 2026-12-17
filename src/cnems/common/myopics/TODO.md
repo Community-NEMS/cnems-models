@@ -8,7 +8,8 @@ Deferred items and `TODO` comments from the first myopic build-out (commits `97b
    there) and `postprocess_myopic_results` only logs the ledger years, so a myopic run writes no
    result CSVs.  Capture each accepted window's outputs for years before `mi.step_year` (the
    flowchart's "Capture Outputs [yr < MI.step]"), replace them on reversion, and export once at
-   the end.
+   the end.  Report each build's loan cost once, from the window that records it: a window's
+   objective leaves out the payments on earlier windows' builds, which are sunk by then.
 2. **Documentation.** Add a user page (e.g. `docs/run_modes/standalone_myopic.md`) covering the
    run mode, the `[common.myopic]` table (`view`, `step`, `unmet_load_reversion`), windows and
    reversion, the capacity carry and its limits, the fixed discount base year, and how to read the
@@ -22,10 +23,9 @@ Deferred items and `TODO` comments from the first myopic build-out (commits `97b
    - `MyopicLedger`;
    - the viewer's error checks.
    Prefer the mini model or a stub sequencer over the shipped data.
-4. **Cost accounting across windows.** Loan payments are costed only through the window's last
-   year (`electricity_model.py`, `last_year = max(self.year)`). Builds late in a window therefore
-   look cheaper than they are, and earlier windows' payments drop out of later objectives.
-   Decide how the costs should be counted and reported once outputs are captured (item 1).
+4. ~~**Cost accounting across windows.**~~ Done: loan payments are costed through the run's
+   `CommonConfig.horizon_end_year`, fixed for every window like `discount_base_year`, rather than
+   the window's last year.  Reporting the costs across windows moved to item 1.
 5. **Existing-capacity tracking.** A negative net carry is clipped to 0 (TODO in
    `ParamData.add_carried_capacity`): a window can't see a later drop in the data's own available
    capacity below what it has already retired.  Track the retirements of existing capacity by

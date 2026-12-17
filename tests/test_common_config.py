@@ -138,11 +138,12 @@ def test_existing_scenario_dir_is_enumerated(config_kwargs, caplog, capsys, take
 def test_year_aggregation_settings_accepted(
     config_kwargs, overrides, aggregated: bool, base_year: int
 ):
-    """Aggregation follows from the years; costs are discounted to the first year represented."""
+    """Aggregation follows from the years; costs run from the first year to the last."""
     config = CommonConfig(**(config_kwargs | overrides))
     assert config.summary_years == overrides['summary_years']
     assert config.aggregate_years is aggregated
     assert config.discount_base_year == base_year
+    assert config.horizon_end_year == overrides['summary_years'][-1]
 
 
 @pytest.mark.parametrize(

@@ -18,6 +18,8 @@ The run config holds a `[common]` section plus one section per participating mod
 `[common]` `models_to_run` list selects the models; `all` selects every model except the test
 models MAGIC and MAGIC_HSM, which run only when named (for example `['all', 'magic_hsm']`).
 
+See [Exit Codes](standalone.md#exit-codes) for CLI exit codes.
+
 ### Iterator Settings
 
 The iterator's own settings live in `src/cnems/integrator/jacobi/jacobi_config.toml`, beside the

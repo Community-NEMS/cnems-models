@@ -38,6 +38,7 @@ from cnems.models.electricity.learning import (
 from cnems.models.electricity.model_sets import ModelSets
 from cnems.models.electricity.param_data import ParamData
 from cnems.models.electricity.postprocessor import (
+    core_variable_indices,
     export_variables_to_csv,
     get_known_column_names,
     transfer_tech_data,
@@ -55,8 +56,9 @@ logger = getLogger(__name__)
 _LEARNING_TOLERANCE = 100.0
 _LEARNING_MAX_ITER = 20
 
-# the variables each accepted myopic window writes through the ledger
-LEDGER_VARIABLES: tuple[str, ...] = ('capacity_builds', 'capacity_retirements')
+# the variables each accepted myopic window writes through the ledger:  every core output variable.
+# Only capacity_builds and capacity_retirements carry into later windows (carried_capacity).
+LEDGER_VARIABLES: tuple[str, ...] = tuple(core_variable_indices)
 
 
 class ElectricitySequencer(MyopicModelSequencer[PowerModel, ElecConfig, ParamData]):
@@ -542,9 +544,9 @@ class ElectricitySequencer(MyopicModelSequencer[PowerModel, ElecConfig, ParamDat
     def write_window(self, mi: MyopicIndex, status: IterationStatus) -> None:
         """Write the accepted window's :data:`LEDGER_VARIABLES` to the ledger and log its outcome.
 
-        Every index of each variable is written, one row per ``(region, tech, step, year)`` in
-        the window's analysis years.  A variable the model lacks (``capacity_builds`` and
-        ``capacity_retirements`` without capacity expansion) is skipped.
+        Every index of each variable is written, one row per index in the window's analysis
+        years.  A variable the model lacks under its switches (e.g. ``capacity_builds`` without
+        capacity expansion, the trade variables without regional exchange) is skipped.
 
         Parameters
         ----------
@@ -556,6 +558,7 @@ class ElectricitySequencer(MyopicModelSequencer[PowerModel, ElecConfig, ParamDat
         instance = self.model
         for name in LEDGER_VARIABLES:
             var = instance.component(name)
+            # some variables are not present, depending on gates/switches...
             if var is None:
                 continue
             columns = [*get_known_column_names(name), name]

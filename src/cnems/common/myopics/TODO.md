@@ -4,12 +4,12 @@ Deferred items and `TODO` comments from the first myopic build-out (commits `97b
 
 ## High
 
-1. **Output capture and export.** Accepted windows write only `capacity_builds` /
-   `capacity_retirements` to the results database (`ElectricitySequencer.write_window`), and
-   `postprocess_myopic_run` writes an `objective_results` row with a NULL objective.  Add the other
-   core variables to `LEDGER_VARIABLES` (the ledger's rewind already replaces them on reversion),
-   and export from the database at the end.  Report each build's loan cost once, from the window that records it: a window's
-   objective leaves out the payments on earlier windows' builds, which are sunk by then.
+1. **Output export.** Accepted windows write every core output variable to the results database
+   (`ElectricitySequencer.write_window`), and `postprocess_myopic_run` writes an
+   `objective_results` row with a NULL objective.  Export from the database at the end (CSVs for
+   the viewer, or point the viewer at the database).  Report each build's loan cost once, from
+   the window that records it: a window's objective leaves out the payments on earlier windows'
+   builds, which are sunk by then.
 2. **Documentation.** Done: `docs/run_modes/myopic.md` (the run mode), a future-work note in
    `docs/run_modes/integrated.md`, and the example `run_configs/myopic_elec_config.toml`.  Keep
    them in step as items 1 and 9 land (the "no result files" warning, the integrated note).

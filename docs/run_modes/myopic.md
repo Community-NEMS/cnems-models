@@ -24,14 +24,15 @@ Myopic runs are standalone only: each model runs on its own, with no update pack
 Running several models myopically together is
 [future work](integrated.md#myopic-integrated-runs-future-work).
 
-!!! warning "A myopic run writes only partial results"
+!!! note "Myopic runs save their results to the database"
 
-    A myopic run writes its capacity builds and retirements to the results database
-    (`database_path`), and one `objective_results` row holding the run's worst window status.
-    That row's objective is always empty: a myopic run has no whole-run objective, since
-    overlapping windows solve some years twice. Each window's status, objective and solve time
-    are logged in `run.log` in the scenario folder. Other results aren't yet captured or exported.
-    Use a myopic run to study the mechanics, not yet for results.
+    The myopic run mode is the first to save its results to the results database
+    (`database_path`); the other run modes will follow. A myopic run writes every core output
+    variable, each year from the last window that solved it, and one `objective_results` row
+    holding the run's worst window status. That row's objective is always empty: a myopic run has
+    no whole-run objective, since overlapping windows solve some years twice. Each window's
+    status, objective and solve time are logged in `run.log` in the scenario folder. A myopic run
+    doesn't export result CSVs, so the results viewer can't show it yet.
 
 ## Running a Myopic Run
 
@@ -43,6 +44,7 @@ mode = "standalone myopic"
 models_to_run = ['electricity']
 aggregate_start_year = 2023
 summary_years = [2025, 2030, 2035, 2040]
+database_path = "cnems_db.sqlite"  # results database; the default, in the working directory
 # ... the rest of [common] as for a standalone run
 
 [common.myopic]
@@ -144,11 +146,11 @@ flowchart TD
 ### The Ledger
 
 Each model's sequencer holds a `MyopicLedger` (`src/cnems/common/myopics/myopic_ledger.py`), the
-history that carries from window to window. It holds only decisions with a year-over-year effect,
-such as capacity built or retired. Dispatch in a given hour doesn't carry. Each accepted window
-writes its decisions as rows of the results-database tables the model names (for electricity,
-`capacity_builds` and `capacity_retirements`), keyed by scenario and analysis year, so the history
-can be cut at any year.
+record of its accepted windows. Each accepted window writes its results as rows of the
+results-database tables the model names (for electricity, every core output variable), keyed by
+scenario and analysis year, so the record can be cut at any year. Only decisions with a
+year-over-year effect carry into later windows: for electricity, capacity built or retired.
+Dispatch in a given hour is recorded but doesn't carry.
 
 The ledger follows one rule: before each window, drop every year at or after the window's base
 year. What is left is fixed history, and the model applies it when it loads the window. That one
@@ -258,7 +260,7 @@ one. `run.log` in the scenario folder has the full record, solver output include
 
 ## Current Limits
 
-- **Partial results.** See the warning at the top of this page.
+- **Results in the database only.** See the note at the top of this page.
 - **Standalone only.** Models don't exchange update packages in a myopic run, and a myopic run
   with several models in `models_to_run` runs each one on its own.
 - **Every window reloads its inputs.** Each window reads the model's input files again, cut to

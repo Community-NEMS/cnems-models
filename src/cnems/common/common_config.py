@@ -46,6 +46,8 @@ class CommonConfig(BaseModel):
     common_data_path: Path
     residential_data_path: Path
     output_path: Path
+    # results database; a relative path resolves against the working directory
+    database_path: Path = Path('cnems_db.sqlite')
     scenario_name: str
     temporal_resolution: str
     # first calendar year represented when years are aggregated; aggregation is on exactly when

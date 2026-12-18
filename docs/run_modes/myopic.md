@@ -24,11 +24,14 @@ Myopic runs are standalone only: each model runs on its own, with no update pack
 Running several models myopically together is
 [future work](integrated.md#myopic-integrated-runs-future-work).
 
-!!! warning "A myopic run doesn't yet write result files"
+!!! warning "A myopic run writes only partial results"
 
-    Accepted windows are logged, but their results aren't yet captured or exported. A myopic run
-    writes only `run.log` to its scenario folder, which logs each window's status, objective and
-    solve time. Use a myopic run to study the mechanics, not yet for results.
+    A myopic run writes its capacity builds and retirements to the results database
+    (`database_path`), and one `objective_results` row holding the run's worst window status.
+    That row's objective is always empty: a myopic run has no whole-run objective, since
+    overlapping windows solve some years twice. Each window's status, objective and solve time
+    are logged in `run.log` in the scenario folder. Other results aren't yet captured or exported.
+    Use a myopic run to study the mechanics, not yet for results.
 
 ## Running a Myopic Run
 
@@ -125,7 +128,7 @@ It queues the model's windows and works through the queue:
 ```mermaid
 flowchart TD
     Q["Queue the windows<br/><code>MyopicIndexer</code>"] --> P{"Window left?"}
-    P -- no --> Z["<code>postprocess_myopic_results</code>"]
+    P -- no --> Z["<code>postprocess_myopic_run</code>"]
     P -- yes --> R["Rewind the ledger<br/>drop years ≥ the base year"]
     R --> L["Load the window's data<br/>with the ledger's history applied<br/><code>load_window</code>"]
     L --> B["Build and solve<br/><code>build_from_data</code>, <code>solve_model</code>"]
@@ -134,7 +137,7 @@ flowchart TD
     V -- no --> W["Widen the window back one year<br/>and put it at the front of the queue"]
     W --> P
     V -- yes --> X["Stop the run<br/><code>RuntimeError</code>"]
-    S -- no --> C["Record the window's decisions in the ledger<br/><code>update_ledger</code>, <code>capture_window_results</code>"]
+    S -- no --> C["Record the window's decisions in the ledger<br/><code>record_window</code>"]
     C --> P
 ```
 
@@ -142,8 +145,10 @@ flowchart TD
 
 Each model's sequencer holds a `MyopicLedger` (`src/cnems/common/myopics/myopic_ledger.py`), the
 history that carries from window to window. It holds only decisions with a year-over-year effect,
-such as capacity built or retired. Dispatch in a given hour doesn't carry. Entries are keyed by
-analysis year and name, so the history can be cut at any year.
+such as capacity built or retired. Dispatch in a given hour doesn't carry. Each accepted window
+writes its decisions as rows of the results-database tables the model names (for electricity,
+`capacity_builds` and `capacity_retirements`), keyed by scenario and analysis year, so the history
+can be cut at any year.
 
 The ledger follows one rule: before each window, drop every year at or after the window's base
 year. What is left is fixed history, and the model applies it when it loads the window. That one
@@ -154,7 +159,9 @@ rule covers all three ways a window can start:
 - **Overlapping windows** (`step < view`): the same thing, with more years dropped.
 - **Reversion:** the widened window starts earlier, so the years it now covers are dropped too.
 
-The ledger is held in memory for the whole run.
+The ledger lives in the results database at `CommonConfig.database_path` (by default
+`cnems_db.sqlite` in the working directory). A run that reuses a scenario name overwrites that
+scenario's earlier rows.
 
 ### Reversion
 
@@ -232,7 +239,7 @@ ELEC                            RWND    RWND
 |:-------|:---------------------------------------------------------------------------------------|
 | `RWND` | Ledger rewound; the cells are the years actually dropped                               |
 | `LOAD` | Window data loading                                                                    |
-| `UPDT` | The ledger holds history, which is applied to the window's data as it loads            |
+| `UPDT` | The window follows an accepted one; the ledger's history is applied as its data loads  |
 | `SOLV` | Window built and solving                                                               |
 | `RCRD` | Window accepted; its decisions are recorded in the ledger                              |
 
@@ -251,10 +258,9 @@ one. `run.log` in the scenario folder has the full record, solver output include
 
 ## Current Limits
 
-- **No result files.** See the warning at the top of this page.
+- **Partial results.** See the warning at the top of this page.
 - **Standalone only.** Models don't exchange update packages in a myopic run, and a myopic run
   with several models in `models_to_run` runs each one on its own.
 - **Every window reloads its inputs.** Each window reads the model's input files again, cut to
   its own years, which adds load time per window: about 3 s for the electricity model on the
   shipped data.
-- **The ledger is in memory.**

@@ -15,6 +15,7 @@ import logging
 from abc import abstractmethod
 
 from cnems.common.common_config import CommonConfig, ModelConfig
+from cnems.common.database.connection import register_scenario
 from cnems.common.integrated_model import IntegratedModel
 from cnems.common.model_sequencer import IterationStatus, ModelSequencer
 from cnems.common.myopics.myopic_index import MyopicIndex
@@ -31,7 +32,7 @@ class MyopicModelSequencer[ModelT: IntegratedModel, ConfigT: ModelConfig, DataT]
 
     The executor owns the :class:`MyopicIndex` sequence and passes each window in; the
     sequencer owns its :class:`MyopicLedger`, the record of decisions that carry from one window
-    to the next (the flowchart's Dynamic Data).
+    to the next (the flowchart's Dynamic Data), stored in the results database.
 
     Type Parameters
     ---------------
@@ -40,7 +41,7 @@ class MyopicModelSequencer[ModelT: IntegratedModel, ConfigT: ModelConfig, DataT]
     """
 
     def __init__(self, exchange: ExchangeSpec | None = None) -> None:
-        """Initialize the base sequencer state and an empty ledger.
+        """Initialize the base sequencer state; the ledger is opened by :meth:`start_myopic_run`.
 
         Parameters
         ----------
@@ -48,12 +49,62 @@ class MyopicModelSequencer[ModelT: IntegratedModel, ConfigT: ModelConfig, DataT]
             Passed to :class:`ModelSequencer`.
         """
         super().__init__(exchange)
-        self._ledger: MyopicLedger = MyopicLedger()
+        self._ledger: MyopicLedger | None = None
+        # status of each accepted window, by base year; pruned with the ledger on a rewind
+        self._window_status: dict[int, IterationStatus] = {}
 
     @property
     def ledger(self) -> MyopicLedger:
-        """The decisions carried between windows, keyed by analysis year."""
+        """The decisions carried between windows, keyed by analysis year.
+
+        Raises
+        ------
+        RuntimeError
+            If accessed before :meth:`start_myopic_run`.
+        """
+        if self._ledger is None:
+            raise RuntimeError('No ledger yet; call start_myopic_run() first.')
         return self._ledger
+
+    @property
+    @abstractmethod
+    def ledger_tables(self) -> list[str]:
+        """The results-database tables this model carries between windows."""
+        ...
+
+    @property
+    def window_status(self) -> dict[int, IterationStatus]:
+        """Solve status of each accepted window still standing, by base year."""
+        return dict(self._window_status)
+
+    def myopic_run_status(self) -> IterationStatus | None:
+        """The worst status among the accepted windows (the highest ``IterationStatus`` value).
+
+        Returns
+        -------
+        IterationStatus | None
+            None if no window has been accepted.
+        """
+        statuses = self._window_status.values()
+        return max(statuses, key=lambda status: status.value) if statuses else None
+
+    def start_myopic_run(self, common_config: CommonConfig) -> None:
+        """Register the scenario and open an empty ledger on the run's database.
+
+        The scenario's rows in the ledger tables are cleared, so a run reusing a scenario name
+        overwrites the earlier run's results.
+
+        Parameters
+        ----------
+        common_config : CommonConfig
+            Common run configuration; gives the database path and scenario name.
+        """
+        register_scenario(common_config.database_path, common_config)
+        self._ledger = MyopicLedger(
+            common_config.database_path, common_config.scenario_name, self.ledger_tables
+        )
+        self._ledger.clear_all()
+        self._window_status.clear()
 
     def check_myopic_config(self, model_config: ConfigT) -> None:
         """Reject model settings a myopic run does not support.  Accepts everything by default.
@@ -75,9 +126,9 @@ class MyopicModelSequencer[ModelT: IntegratedModel, ConfigT: ModelConfig, DataT]
         list[int]
             The years dropped, sorted; empty if the ledger held none.
         """
-        stale = sorted(year for year in self._ledger.tracked_years if year >= mi.base_year)
-        self._ledger.drop_years(stale)
-        return stale
+        for base_year in [y for y in self._window_status if y >= mi.base_year]:
+            del self._window_status[base_year]
+        return self.ledger.drop_years(mi.base_year)
 
     def needs_reversion(self, status: IterationStatus) -> bool:
         """Whether a window solved with ``status`` must be reverted rather than accepted.
@@ -115,17 +166,25 @@ class MyopicModelSequencer[ModelT: IntegratedModel, ConfigT: ModelConfig, DataT]
         """Build (and retain as :attr:`model`) a model from already-loaded data."""
         ...
 
+    def record_window(self, mi: MyopicIndex, status: IterationStatus) -> None:
+        """Record an accepted window:  its status here, and its results via :meth:`write_window`.
+
+        Parameters
+        ----------
+        mi : MyopicIndex
+            The window just accepted.
+        status : IterationStatus
+            Its solve status.
+        """
+        self._window_status[mi.base_year] = status
+        self.write_window(mi, status)
+
     @abstractmethod
-    def update_ledger(self, mi: MyopicIndex) -> None:
-        """Record the solved window's year-over-year decisions in the ledger."""
+    def write_window(self, mi: MyopicIndex, status: IterationStatus) -> None:
+        """Write the accepted window's results to the ledger and log its outcome."""
         ...
 
     @abstractmethod
-    def capture_window_results(self, mi: MyopicIndex, status: IterationStatus) -> None:
-        """Capture the outputs of an accepted window."""
-        ...
-
-    @abstractmethod
-    def postprocess_myopic_results(self) -> None:
+    def postprocess_myopic_run(self) -> None:
         """Process the results of the whole myopic run."""
         ...

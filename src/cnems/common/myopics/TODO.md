@@ -4,11 +4,11 @@ Deferred items and `TODO` comments from the first myopic build-out (commits `97b
 
 ## High
 
-1. **Output capture and export.** `ElectricitySequencer.capture_window_results` only logs (TODO
-   there) and `postprocess_myopic_results` only logs the ledger years, so a myopic run writes no
-   result CSVs.  Capture each accepted window's outputs for years before `mi.step_year` (the
-   flowchart's "Capture Outputs [yr < MI.step]"), replace them on reversion, and export once at
-   the end.  Report each build's loan cost once, from the window that records it: a window's
+1. **Output capture and export.** Accepted windows write only `capacity_builds` /
+   `capacity_retirements` to the results database (`ElectricitySequencer.write_window`), and
+   `postprocess_myopic_run` writes an `objective_results` row with a NULL objective.  Add the other
+   core variables to `LEDGER_VARIABLES` (the ledger's rewind already replaces them on reversion),
+   and export from the database at the end.  Report each build's loan cost once, from the window that records it: a window's
    objective leaves out the payments on earlier windows' builds, which are sunk by then.
 2. **Documentation.** Done: `docs/run_modes/myopic.md` (the run mode), a future-work note in
    `docs/run_modes/integrated.md`, and the example `run_configs/myopic_elec_config.toml`.  Keep
@@ -60,6 +60,5 @@ Deferred items and `TODO` comments from the first myopic build-out (commits `97b
     `UpdatePackage`s yet.
 11. **Load-once Baseline Data.** Each window re-reads the CSVs (about 3 s each on the shipped data).
     Load once and filter per window, as in the flowchart, if run time matters.
-12. **Ledger storage.** It's an in-memory dict.  Move it to a cache database or disk store if it
-    grows.  Also, `MyopicLedger.read` creates an empty entry for a missing key (it's a
-    `defaultdict`).
+12. ~~**Ledger storage.**~~ Done: the ledger is rows in the SQLite results database
+    (`CommonConfig.database_path`).

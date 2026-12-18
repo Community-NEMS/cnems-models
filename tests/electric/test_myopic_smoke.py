@@ -29,13 +29,15 @@ from cnems.models.electricity.sequencer import ElectricitySequencer
 SUMMARY_YEARS = [2025, 2030, 2035, 2040, 2045, 2050]
 
 
-def myopic_configs(view: int, step: int) -> tuple[CommonConfig, ElecConfig]:
+def myopic_configs(view: int, step: int, db_path: Path) -> tuple[CommonConfig, ElecConfig]:
     """Build a myopic, capacity-expansion config pair from ``basic_elec_config.toml``.
 
     Parameters
     ----------
     view, step : int
         The ``[common.myopic]`` settings.
+    db_path : Path
+        The results database, kept per test since parallel tests share a scenario name.
 
     Returns
     -------
@@ -49,19 +51,20 @@ def myopic_configs(view: int, step: int) -> tuple[CommonConfig, ElecConfig]:
         'summary_years': SUMMARY_YEARS,
         'aggregate_start_year': 2023,
         'myopic': {'view': view, 'step': step},
+        'database_path': db_path,
     }
     elec = data['elec_config'] | {'capacity_expansion': True}
     return CommonConfig(**common), ElecConfig(**elec)
 
 
 @pytest.mark.parametrize(('view', 'step'), [(1, 1), (2, 1), (3, 2)])
-def test_myopic_smoke(view: int, step: int) -> None:
+def test_myopic_smoke(view: int, step: int, tmp_path: Path) -> None:
     """Every window solves without reversion and is shown once; the ledger ends full.
 
     The viewer shows one LOAD/SOLV/RCRD row per window, and a UPDT row for every window after the
     first; the ledger ends holding every analysis year.
     """
-    common_config, elec_config = myopic_configs(view, step)
+    common_config, elec_config = myopic_configs(view, step, tmp_path / 'cnems.sqlite')
     sequencer = ElectricitySequencer()
     sequencer.check_myopic_config(elec_config)
     out = io.StringIO()
@@ -72,7 +75,8 @@ def test_myopic_smoke(view: int, step: int) -> None:
     )
 
     assert solved == list(MyopicIndexer(SUMMARY_YEARS, myopic_view=view, myopic_step=step))
-    assert sequencer.ledger.tracked_years == set(SUMMARY_YEARS)
+    recorded = {year for (year,) in sequencer.ledger.read('capacity_builds', ('year',))}
+    assert recorded == set(SUMMARY_YEARS)
     rows = out.getvalue().splitlines()
     for code in ('LOAD', 'SOLV', 'RCRD'):
         assert sum(row.split()[1] == code for row in rows) == len(solved), code
@@ -80,9 +84,9 @@ def test_myopic_smoke(view: int, step: int) -> None:
     assert sum(row.split()[1] == 'UPDT' for row in rows) == len(solved) - 1
 
 
-def test_myopic_capacity_carry() -> None:
+def test_myopic_capacity_carry(tmp_path: Path) -> None:
     """The last window's ``available_capacity`` is raised by the earlier windows' net builds."""
-    common_config, elec_config = myopic_configs(view=2, step=1)
+    common_config, elec_config = myopic_configs(view=2, step=1, db_path=tmp_path / 'cnems.sqlite')
     sequencer = ElectricitySequencer()
     solved = StandaloneMyopicExecutor.run_model(
         sequencer, ModelType.ELECTRICITY, common_config, elec_config

@@ -19,6 +19,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from cnems.common.common_config import CommonConfig, ModelConfig
+from cnems.common.database.connection import set_run_status
 from cnems.common.model_sequencer import IterationStatus
 from cnems.common.models_modes import ModelType, resolve_models_to_run
 from cnems.common.myopics.myopic_index import MyopicIndex, MyopicIndexer
@@ -45,7 +46,8 @@ class StandaloneMyopicExecutor:
         """Claim the output folder, start the run log, and run each selected model myopically.
 
         Every model's config is built and checked before any model runs, so a config problem
-        fails the whole run up front, with each problem logged.
+        fails the whole run up front, with each problem logged.  The scenario's ``run_status`` in
+        the results database ends ``'complete'``, or ``'failed'`` if a model's run raises.
 
         Parameters
         ----------
@@ -70,9 +72,15 @@ class StandaloneMyopicExecutor:
         runs = self._prepare(models, remainder)
         viewer = MyopicStatusViewer(common_config.summary_years)
         viewer.write_header()
-        for model_type, sequencer, model_config in runs:
-            logger.info('Running %s standalone myopic', model_type)
-            self.run_model(sequencer, model_type, common_config, model_config, viewer=viewer)
+        db_path, scenario = common_config.database_path, common_config.scenario_name
+        try:
+            for model_type, sequencer, model_config in runs:
+                logger.info('Running %s standalone myopic', model_type)
+                self.run_model(sequencer, model_type, common_config, model_config, viewer=viewer)
+        except Exception:
+            set_run_status(db_path, scenario, 'failed')
+            raise
+        set_run_status(db_path, scenario, 'complete')
 
     @staticmethod
     def _prepare(
@@ -135,7 +143,7 @@ class StandaloneMyopicExecutor:
         Parameters
         ----------
         sequencer : MyopicModelSequencer
-            The model's sequencer, with an empty ledger.
+            The model's sequencer; its ledger is opened (empty) on the run's database here.
         model_type : ModelType
             The model being run, for the viewer's row labels.
         common_config : CommonConfig
@@ -171,6 +179,7 @@ class StandaloneMyopicExecutor:
             myopic.view,
             myopic.step,
         )
+        sequencer.start_myopic_run(common_config)
         # generate all of the MI's from the indexer and queue them up
         queue: deque[MyopicIndex] = deque(indexer.indexes)
         solved: list[MyopicIndex] = []
@@ -193,9 +202,9 @@ class StandaloneMyopicExecutor:
             if dropped := sequencer.rewind_ledger(mi):
                 show(dropped, MyopicStatus.RWND)
             show(window, MyopicStatus.LOAD)
-            # the carry is applied inside load_window; after the rewind, any year the ledger still
-            # holds is before the base year, so there is something to carry
-            if sequencer.ledger.tracked_years:
+            # the carry is applied inside load_window; every window but one based at the first
+            # analysis year follows an accepted window, so it has history to carry
+            if mi.base_year != indexer.analysis_years[0]:
                 show(window, MyopicStatus.UPDT)
             data = sequencer.load_window(common_config, model_config, mi)
             show(window, MyopicStatus.SOLV)
@@ -229,7 +238,6 @@ class StandaloneMyopicExecutor:
             if status is IterationStatus.PENALTY:
                 inject(StatusInject.PENALTY_CONTINUE, mi.base_year)
             show(window, MyopicStatus.RCRD)
-            sequencer.update_ledger(mi)
-            sequencer.capture_window_results(mi, status)
-        sequencer.postprocess_myopic_results()
+            sequencer.record_window(mi, status)
+        sequencer.postprocess_myopic_run()
         return solved

@@ -37,6 +37,7 @@ output/*
 #tests/test_logs/cw_temporal.csv
 #tests/test_logs/electricity/prices/elec_price.csv
 *.db
+*.sqlite
 *.h5
 *.zip
 run_configs/last_app_config.json

@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 def run_standalone(
     common_config: CommonConfig, remainder: dict[str, Any], debug: bool = False
-) -> None:
+) -> list[IterationStatus]:
     """Claim the output folder, start the run log, and run each selected model on its own.
 
     Parameters
@@ -37,20 +37,25 @@ def run_standalone(
         The config file's sections other than ``[common]``.
     debug : bool, optional
         Log at DEBUG rather than INFO.  False by default.
+
+    Returns
+    -------
+    list of IterationStatus
+        Each selected model's solve status, in run order.
     """
     # only electricity discounts costs
     models = resolve_models_to_run(common_config.models_to_run)
     start_run_log(common_config, debug=debug, discounts=ModelType.ELECTRICITY in models)
-    run_models(common_config, remainder)
+    return run_models(common_config, remainder)
 
 
-def run_models(common_config: CommonConfig, remainder: dict[str, Any]) -> None:
+def run_models(common_config: CommonConfig, remainder: dict[str, Any]) -> list[IterationStatus]:
     """Build, solve, and postprocess each model in ``models_to_run``, one after another.
 
     ``ModelType.ALL`` expands to every production model; the test models (``NAMED_ONLY``)
     run only when named.  Every model's config is built before any model runs, so a missing or
     invalid config section fails the whole run up front, with each problem logged.  A failed
-    solve does not stop the other models; the run fails once they have finished.
+    solve does not stop the other models; each model's status is returned at the end.
 
     Parameters
     ----------
@@ -59,12 +64,15 @@ def run_models(common_config: CommonConfig, remainder: dict[str, Any]) -> None:
     remainder : dict
         The config file's sections other than ``[common]``.
 
+    Returns
+    -------
+    list of IterationStatus
+        Each selected model's solve status, in run order.
+
     Raises
     ------
     ValueError
         If any selected model is not registered or has a missing or invalid config section.
-    RuntimeError
-        If any model's solve reported ``ERROR``.
     """
     runs: list[tuple[ModelType, ModelConfig]] = []
     failed: list[ModelType] = []
@@ -84,14 +92,10 @@ def run_models(common_config: CommonConfig, remainder: dict[str, Any]) -> None:
         logger.error(msg)
         raise ValueError(msg)
 
-    unsolved: list[ModelType] = []
+    statuses: list[IterationStatus] = []
     for model_type, model_config in runs:
         logger.info('Running %s standalone', model_type)
         status = REGISTRY[model_type].sequencer_class().run(common_config, model_config)
-        if status is IterationStatus.ERROR:
-            unsolved.append(model_type)
+        statuses.append(status)
 
-    if unsolved:
-        msg = f'Solve failed for {[m.value for m in unsolved]}; no results written for them'
-        logger.error(msg)
-        raise RuntimeError(msg)
+    return statuses

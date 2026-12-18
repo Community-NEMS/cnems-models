@@ -19,8 +19,9 @@ built from, and exposes the same small set of steps for every model:
 | `get_outbound_updates` | Package results for other models (used only in integrated runs)              |
 
 The sequencer's one run function, `run`, is the standalone sequence of these steps. Every other
-run mode is a control block outside the sequencer that calls the steps itself: the standalone and
-RPS feasibility executors in `src/cnems/executors/`, and the iterators in `src/cnems/integrator/`.
+run mode is a control block outside the sequencer that calls the steps itself: the standalone,
+[standalone myopic](myopic.md) and RPS feasibility executors in `src/cnems/executors/`, and the
+iterators in `src/cnems/integrator/`.
 Each model's config section, config class and sequencer are listed once, in the model registry
 (`REGISTRY` in `src/cnems/models/registry.py`).
 

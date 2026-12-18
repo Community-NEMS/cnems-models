@@ -224,6 +224,15 @@ Magic HSM has no objective, so a run of the pair stops on C-NGMM's. Before any b
 - a `[magic_hsm] reference_dollar_year` other than `PRICE_DOLLAR_YEAR` in
   `src/cnems/models/natural_gas/constants.py`.
 
+## Myopic Integrated Runs (future work)
+
+Integrated runs are perfect-foresight only for now: each model solves all of its summary years at
+once. A multi-model myopic run, with the models stepping through the horizon window by window and
+exchanging packages within each window, is future work. It will need an executor in
+`cnems.integrator` and a rule for cross-model reversion: whether one model's failed window should
+revert the others, or hold them until it catches up. Today a single model can run myopically on
+its own; see [Myopic Runs](myopic.md).
+
 ## Inter-model Communication
 
 Models never read each other's variables directly. Instead, all data passing between models is

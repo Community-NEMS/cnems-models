@@ -15,6 +15,7 @@ nav = [
   { "Home" = "index.md" },
   { "Run Modes" = [
     { "Standalone Runs" = "run_modes/standalone.md" },
+        { "Myopic Runs" = "run_modes/myopic.md" },
     { "Integrated Runs" = "run_modes/integrated.md" },
     { "Gauss-Seidel Comparison" = "run_modes/gauss_seidel_comparison.md" },
     { "Gauss-Seidel Review Notes" = "run_modes/gauss_seidel_review.md" },
@@ -23,6 +24,7 @@ nav = [
     { "Electricity" = [
       { "Model" = "models/electricity.md" },
       { "Portfolio Standards" = "models/electricity_rps.md" },
+      { "Myopic Runs" = "models/electricity_myopic.md" },
     ] },
     { "Natural Gas" = "models/natural_gas.md" },
     { "Magic" = "models/magic.md" },

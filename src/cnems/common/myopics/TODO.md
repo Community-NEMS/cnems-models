@@ -10,10 +10,12 @@ Deferred items and `TODO` comments from the first myopic build-out (commits `97b
    flowchart's "Capture Outputs [yr < MI.step]"), replace them on reversion, and export once at
    the end.  Report each build's loan cost once, from the window that records it: a window's
    objective leaves out the payments on earlier windows' builds, which are sunk by then.
-2. **Documentation.** Add a user page (e.g. `docs/run_modes/standalone_myopic.md`) covering the
-   run mode, the `[common.myopic]` table (`view`, `step`, `unmet_load_reversion`), windows and
-   reversion, the capacity carry and its limits, the fixed discount base year, and how to read the
-   status viewer.  Ship an example run config with it (`run_configs/` is git-ignored by default).
+2. **Documentation.** Done: `docs/run_modes/myopic.md` (the run mode), a future-work note in
+   `docs/run_modes/integrated.md`, and the example `run_configs/myopic_elec_config.toml`.  Keep
+   them in step as items 1 and 9 land (the "no result files" warning, the integrated note).
+   `docs/models/electricity_myopic.md` is an "In Development" placeholder: write it once items 5-7
+   settle what a window loads and carries, covering the settings (learning, capacity expansion),
+   the window's years and fixed $y_0$ / $y_e$, the carry, and any limits left on it.
 3. **Tests beyond the smoke tests.** Not yet covered:
    - reversion with a forced failure, including the backstop at the first year;
    - `unmet_load_reversion` on and off for a PENALTY solve;
@@ -29,8 +31,10 @@ Deferred items and `TODO` comments from the first myopic build-out (commits `97b
 5. **Existing-capacity tracking.** A negative net carry is clipped to 0 (TODO in
    `ParamData.add_carried_capacity`): a window can't see a later drop in the data's own available
    capacity below what it has already retired.  Track the retirements of existing capacity by
-   vintage instead.  On regions 7-9, the carry was net negative (about -21 to -27 GW, mostly
-   retirements); compare against a perfect-foresight run.
+   vintage instead.  The same double subtraction is silent where a location has both builds and
+   early retirements: it comes out of the new capacity, and nothing is clipped or logged.  On
+   regions 7-9, the carry was net negative (about -21 to -27 GW, mostly retirements); compare
+   against a perfect-foresight run.
 
 ## Medium
 

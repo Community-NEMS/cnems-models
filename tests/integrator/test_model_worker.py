@@ -22,7 +22,7 @@ from cnems.common.model_sequencer import IterationStatus
 from cnems.common.models_modes import ModelType
 from cnems.common.update_package import ExchangeSpec
 from cnems.definitions import PROJECT_ROOT
-from cnems.integrator.model_worker import ModelWorker, build_step, update_step
+from cnems.integrator.model_worker import ModelWorker, build_step, postprocess_step, update_step
 from cnems.models.magic.magic_model import MagicConfig
 
 
@@ -56,13 +56,14 @@ def common_config() -> CommonConfig:
 
 
 def test_worker_holds_its_model_across_updates(
-    worker: ModelWorker, common_config: CommonConfig
+    worker: ModelWorker, common_config: CommonConfig, tmp_path: Path
 ) -> None:
     """One build, then updates on the same model, in one other process holding one sequencer.
 
     The objective of this test is to show the state the Jacobi loop relies on:  the same worker
     process, sequencer and model object across a build and two update steps, none in the test's
-    own process, with each update advancing the magic model's sequence number.
+    own process, with each update advancing the magic model's sequence number, and the held
+    model's results written at the end.
     """
     before = worker.submit(probe).result()
     assert worker.submit(build_step, common_config, MagicConfig()).result() > 0
@@ -78,6 +79,9 @@ def test_worker_holds_its_model_across_updates(
     assert worker.submit(model_probe).result() == (built_model, 2)
     assert worker.submit(probe).result() == before
     assert before[0] != os.getpid()
+
+    worker.submit(postprocess_step).result()
+    assert 'postprocessing magic model...done' in (tmp_path / 'magic.log').read_text()
 
 
 def test_worker_survives_a_failed_call(worker: ModelWorker, tmp_path: Path) -> None:

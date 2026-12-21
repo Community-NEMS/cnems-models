@@ -20,7 +20,7 @@ from rich.console import Console
 from cnems.common.common_config import CommonConfig, ModelConfig
 from cnems.common.iterative_sequencer import IterativeSequencer, RunStatus
 from cnems.common.log_setup import setup_control_loop_logging
-from cnems.common.model_sequencer import IterationResult
+from cnems.common.model_sequencer import IterationResult, IterationStatus
 from cnems.common.models_modes import ModelType, resolve_models_to_run
 from cnems.common.update_package import UpdatePackage, route_updates
 from cnems.integrator.bookeeping_utilities import (
@@ -36,7 +36,7 @@ from cnems.integrator.jacobi.jacobi_config import (
     DEFAULT_JACOBI_CONFIG_PATH,
     JacobiConfig,
 )
-from cnems.integrator.model_worker import ModelWorker, build_step, update_step
+from cnems.integrator.model_worker import ModelWorker, build_step, postprocess_step, update_step
 from cnems.models.registry import REGISTRY, build_model_configs
 
 logger = logging.getLogger(__name__)
@@ -119,7 +119,9 @@ class JacobiIterator(IterativeSequencer[JacobiConfig]):
         (e.g. ``PENALTY``) keeps the run going.  Each model runs in its own worker process for
         the whole run (:class:`ModelWorker`), which holds its sequencer:  the model is built once,
         then each iteration applies the packages routed to it with ``update_model`` and
-        re-solves.  The monitor delta mode also comes from :attr:`config`.
+        re-solves.  At the end, every model whose last solve did not fail writes its results with
+        ``full_postprocess``, converged or not.  The monitor delta mode also comes from
+        :attr:`config`.
 
         Parameters
         ----------
@@ -246,7 +248,24 @@ class JacobiIterator(IterativeSequencer[JacobiConfig]):
                 log_progress(tracker, iteration, self.config.epsilon, iteration_limit, logger)
                 iteration += 1
 
-        status = final_status(
-            converged, iteration - 1, iteration_limit, all_results.get(iteration - 1, []), logger
-        )
+            last_results = all_results.get(iteration - 1, [])
+            status = final_status(converged, iteration - 1, iteration_limit, last_results, logger)
+
+            # the workers still hold the last solved models, so their results can be written
+            post_futures = {}
+            for result in last_results:
+                if result.status is IterationStatus.ERROR:
+                    logger.error(
+                        '%s: last solve failed, no results written', result.model_type.value
+                    )
+                    continue
+                post_futures[result.model_type] = workers[result.model_type].submit(
+                    postprocess_step
+                )
+            try:
+                for future in post_futures.values():
+                    future.result()
+            except Exception:
+                logger.exception('A model worker raised writing results; stopping the run')
+                raise
         return status, all_results

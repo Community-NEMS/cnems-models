@@ -109,7 +109,8 @@ flowchart TD
     V --> U["<code>route_updates</code><br/>bin packages by receiver"]
     U --> C{"Terminating<br/>condition met?"}
     C -- no --> I
-    C -- yes --> Z["Return the run status<br/>and iteration results"]
+    C -- yes --> W["Each worker writes its model's results<br/>(<code>full_postprocess</code>, skipped after a failed solve)"]
+    W --> Z["Return the run status<br/>and iteration results"]
 ```
 
 Each model runs in its own worker process for the whole run, a `ModelWorker`
@@ -146,9 +147,13 @@ Things to know about the current loop:
   mixes with an earlier run's logs. Each model's worker writes a per-model log there
   (`electricity.log`, ...), and the control process writes `MAIN.log` and prints the iteration
   monitor to the console.
-- **No result files are written yet.** The workers don't call `full_postprocess`, so the scenario
-  folder ends up holding only `MAIN.log` and the per-model logs (`electricity.log`,
-  `natural_gas.log`, plus `magic.log` or `magic_hsm.log` when MAGIC or MAGIC_HSM runs).
+- **Results are written once, at the end.** After the last iteration, converged or not, each
+  worker calls its model's `full_postprocess` on the model it holds, all in parallel. A model
+  whose last solve failed writes nothing, and `MAIN.log` says so. Electricity writes to
+  `<scenario folder>/electricity/` and natural gas to `<scenario folder>/natural_gas/`; MAGIC and
+  MAGIC_HSM write no result files. The scenario folder also holds `MAIN.log` and the per-model
+  logs (`electricity.log`, `natural_gas.log`, plus `magic.log` or `magic_hsm.log` when MAGIC or
+  MAGIC_HSM runs).
 - **The run ends** when every model with an objective has changed by less than `epsilon`,
   relative to its previous objective, for `convergence_iterations` consecutive iterations, or when
   `iteration_limit` is reached (`ConvergenceTracker` in `src/cnems/integrator/convergence.py`). The relative
@@ -181,18 +186,18 @@ pixi run gs            # the same
 pixi run gs-compare    # Jacobi and Gauss-Seidel on that config, side by side
 ```
 
-It differs from the Jacobi iterator in how the models are run, not in what they exchange:
+It differs from the Jacobi iterator in the order the models run, not in what they exchange:
 
-- The models are built once and held. Each iteration applies the inbound packages to the
-  built models with `update_model` and re-solves them with
+- The models solve in turn, in the control process, Magic HSM, then electricity, then gas
+  (`GS_ORDER`), so gas sees that iteration's capacity and burn.
+- As in Jacobi, the models are built once and held. Each iteration applies the inbound packages
+  to the built models with `update_model` and re-solves them with
   `IterativeSequencer.solve_iteration`, and each model keeps its solver between solves. Magic HSM
   has no solver; an update sets its held hub price.
-- The models solve in turn, Magic HSM, then electricity, then gas (`GS_ORDER`), so gas sees that
-  iteration's capacity and burn.
 - Region coverage is checked by the writers and readers, as for Jacobi (see *Exchanges and
   Region Crosswalks*). A run whose regions are not closed under the crosswalk fails on the first
   exchange.
-- Result files are written at the end for each model whose last solve did not fail.
+- As in Jacobi, result files are written at the end for each model whose last solve did not fail.
 
 Packages, the crosswalk, routing (`route_updates`), the stopping rule (`ConvergenceTracker`) and
 the monitor are the Jacobi iterator's. The rest of the per-iteration bookkeeping (the resend rule,

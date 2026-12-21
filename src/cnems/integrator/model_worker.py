@@ -141,6 +141,17 @@ def update_step(
     return result
 
 
+def postprocess_step(sequencer: ModelSequencer[Any, Any, Any]) -> None:
+    """Write the held model's final results with its ``full_postprocess``.
+
+    Parameters
+    ----------
+    sequencer : ModelSequencer
+        The worker's sequencer, holding its last solved model.
+    """
+    sequencer.full_postprocess()
+
+
 # ---- control side ----
 
 

@@ -495,8 +495,7 @@ def write_report(runs: list[dict[str, Any]], out_dir: Path, figures: Sequence[Pa
     lines.append(
         'Jacobi solves its models in parallel worker processes and Gauss-Seidel solves them in '
         "turn, so wall time is the fair measure; the step sums add each model's time.  "
-        "Gauss-Seidel's wall time includes writing its result files at the end, which Jacobi does "
-        'not do.  Stopping settings:  '
+        'Both wall times include writing the result files at the end.  Stopping settings:  '
         + ', '.join(f'{key} {runs[0]["settings"][key]}' for key in STOPPING_KEYS)
         + '.'
     )

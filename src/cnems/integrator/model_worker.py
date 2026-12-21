@@ -38,6 +38,8 @@ logger = logging.getLogger(__name__)
 
 # ---- worker side:  one copy of each per worker process ----
 
+# These module-level globals are the right way for the Process Worker to hold "state"
+# in a spawned process...
 _SEQUENCER: ModelSequencer[Any, Any, Any] | None = None
 """The sequencer this worker process holds, created by :func:`_install`."""
 _MODEL_TYPE: ModelType | None = None

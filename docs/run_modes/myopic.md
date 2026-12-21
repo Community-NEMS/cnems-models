@@ -74,8 +74,7 @@ Before any model runs, the run fails with an error if:
 - there are fewer than two `summary_years`;
 - `step` exceeds `view`, or the table holds an unknown key;
 - a model in `models_to_run` doesn't support myopic runs;
-- a model rejects one of its own settings for a myopic run. The electricity model, for example,
-  rejects expansion learning.
+- a model rejects one of its own settings for a myopic run.
 
 !!! warning "`view` and `step` count summary years, not calendar years"
 

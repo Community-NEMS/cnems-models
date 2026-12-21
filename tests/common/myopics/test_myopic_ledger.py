@@ -50,3 +50,41 @@ def test_ledger_rejects_unusable_tables_and_columns(db_path: Path) -> None:
         ledger.write('capacity_total', COLUMNS, [])
     with pytest.raises(ValueError, match='no column'):
         ledger.write('capacity_builds', ('region', 'year', 'not_a_column'), [])
+
+
+def test_sum_before_groups_cuts_and_skips_nulls(db_path: Path) -> None:
+    """``sum_before`` sums one scenario's rows before a year, by the grouping columns.
+
+    The objective of this test is to show that the sum is grouped as asked, takes only years
+    before the cut, leaves out another scenario's rows and NULL values, and comes back empty when
+    nothing precedes the cut.
+    """
+    rows = [
+        ('R1', 'Solar', 1, 2030, 10.0),
+        ('R2', 'Solar', 1, 2030, 5.0),
+        ('R1', 'Solar', 2, 2031, 2.0),
+        ('R1', 'Gas', 1, 2031, None),
+        ('R1', 'Solar', 1, 2032, 100.0),  # at the cut, so left out
+    ]
+    ledger = MyopicLedger(db_path, 'a', ['capacity_builds'])
+    ledger.write('capacity_builds', COLUMNS, rows)
+    MyopicLedger(db_path, 'b', ['capacity_builds']).write(
+        'capacity_builds', COLUMNS, [('R1', 'Solar', 1, 2030, 1000.0)]
+    )
+
+    by_tech = ledger.sum_before('capacity_builds', 'capacity_builds', ('tech',), 2032)
+    assert by_tech == {('Solar',): pytest.approx(17.0)}
+    by_location = ledger.sum_before(
+        'capacity_builds', 'capacity_builds', ('region', 'tech', 'step'), 2031
+    )
+    assert by_location == {('R1', 'Solar', 1): 10.0, ('R2', 'Solar', 1): 5.0}
+    assert ledger.sum_before('capacity_builds', 'capacity_builds', ('tech',), 2030) == {}
+
+
+def test_sum_before_rejects_bad_columns(db_path: Path) -> None:
+    """``sum_before`` refuses an unknown column and an empty grouping."""
+    ledger = MyopicLedger(db_path, 'a', ['capacity_builds'])
+    with pytest.raises(ValueError, match='no column'):
+        ledger.sum_before('capacity_builds', 'not_a_column', ('tech',), 2030)
+    with pytest.raises(ValueError, match='at least one column'):
+        ledger.sum_before('capacity_builds', 'capacity_builds', (), 2030)

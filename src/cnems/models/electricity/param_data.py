@@ -29,7 +29,13 @@ from cnems.models.electricity.data_ingestor import (
     load_param_data,
     load_policy_data,
 )
-from cnems.models.electricity.elec_config import ElecConfig, LoadScaleMode, ReserveType
+from cnems.models.electricity.elec_config import (
+    ElecConfig,
+    ExpansionLearningType,
+    LoadScaleMode,
+    ReserveType,
+)
+from cnems.models.electricity.learning import learning_multiplier
 from cnems.models.electricity.model_sets import CI, ModelSets
 from cnems.models.electricity.param_utilities import avg_by_group, time_map
 from cnems.models.electricity.rps import (
@@ -114,6 +120,7 @@ class ParamData:
         elec_config: ElecConfig,
         model_sets: ModelSets,
         carried_myopic_capacity: Mapping[tuple[str, str, int], float] | None = None,
+        prior_learning_builds: Mapping[str, float] | None = None,
     ):
         """Read the parameter files and shape them for the model.
 
@@ -129,6 +136,9 @@ class ParamData:
             Net MW built (less retired) by earlier myopic windows, by ``(region, tech, step)``.
             Added to ``available_capacity`` in every model year (see
             :meth:`add_carried_capacity`).
+        prior_learning_builds : Mapping[str, float], optional
+            MW built by each technology in earlier myopic windows.  With learning on, the learning
+            curves are rebased on it (see :meth:`rebase_learning`).
         """
         self.param_frames = ParamFrames()
         self.param_dicts = ParamDicts()
@@ -256,6 +266,19 @@ class ParamData:
             self.param_dicts['reserve_cost']
         )
 
+        # learning experience from earlier myopic windows restarts each curve where they left it
+        learning_on = elec_config.expansion_learning_type is not ExpansionLearningType.DISABLED
+        if prior_learning_builds and learning_on:
+            (
+                self.param_dicts['supply_curve_learning'],
+                self.param_dicts['capital_cost_initial'],
+            ) = ParamData.rebase_learning(
+                self.param_dicts['supply_curve_learning'],
+                self.param_dicts['capital_cost_initial'],
+                self.param_dicts['learning_rate'],
+                prior_learning_builds,
+            )
+
         # build the reserves set from the full capacity index (existing + buildable), using the
         # UB as a filter in construction
         model_sets.build_reserves_index(
@@ -265,6 +288,69 @@ class ParamData:
 
         if elec_config.rps_required:
             self._build_rps(model_sets)
+
+    @staticmethod
+    def rebase_learning(
+        supply_curve_learning: Mapping[tuple, float],
+        capital_cost_initial: Mapping[tuple, float],
+        learning_rate: Mapping[tuple, float],
+        prior_builds: Mapping[str, float],
+    ) -> tuple[dict[tuple, float], dict[tuple, float]]:
+        """Restart each technology's learning curve after ``prior_builds`` of experience.
+
+        The curve ``c0 * ((Q0 + q) / Q0) ** -b`` is a power law, so with ``Q0' = Q0 + P`` and
+        ``c0' = c0 * ((Q0 + P) / Q0) ** -b``, ``c0' * ((Q0' + q) / Q0') ** -b`` equals
+        ``c0 * ((Q0 + P + q) / Q0) ** -b`` for any later experience ``q``.  A window priced on
+        the rebased curve with its own builds as experience therefore prices every build as if
+        the ``P`` MW built before it were in the model.
+
+        Parameters
+        ----------
+        supply_curve_learning : Mapping[tuple, float]
+            Baseline ``Q0`` by ``(tech,)``, in MW.
+        capital_cost_initial : Mapping[tuple, float]
+            Initial cost ``c0`` by ``(region, tech, step)``.
+        learning_rate : Mapping[tuple, float]
+            Curve exponent ``b`` by ``(tech,)``.
+        prior_builds : Mapping[str, float]
+            Experience ``P`` by technology, in MW.  Technologies at 0 are left as they are.
+
+        Returns
+        -------
+        tuple[dict[tuple, float], dict[tuple, float]]
+            The rebased ``supply_curve_learning`` and ``capital_cost_initial``.
+
+        Raises
+        ------
+        ValueError
+            If a technology with prior builds has no baseline or learning rate.
+        """
+        baseline = dict(supply_curve_learning)
+        cost = dict(capital_cost_initial)
+        for tech, prior in prior_builds.items():
+            if not prior:
+                continue
+            if (tech,) not in baseline or (tech,) not in learning_rate:
+                raise ValueError(
+                    f'technology {tech!r} has {prior:.4g} MW of prior builds but no '
+                    'supply_curve_learning or learning_rate to rebase'
+                )
+            q0 = baseline[tech,]
+            factor = learning_multiplier(prior, q0, learning_rate[tech,])
+            baseline[tech,] = q0 + prior
+            for key in cost:
+                if key[1] == tech:
+                    cost[key] *= factor
+            logger.info(
+                'Rebased learning for %s on %.4g MW of prior builds:  baseline %.4g -> %.4g MW, '
+                'initial cost x %.4f',
+                tech,
+                prior,
+                q0,
+                q0 + prior,
+                factor,
+            )
+        return baseline, cost
 
     @staticmethod
     def add_carried_capacity(

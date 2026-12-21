@@ -17,16 +17,18 @@ Deferred items and `TODO` comments from the first myopic build-out (commits `97b
    `add_carried_capacity` clipping and the status viewer's checks are left untested (low risk).
 4. ~~**Cost accounting across windows.**~~ Done: loan payments are costed through the run's
    `CommonConfig.horizon_end_year`, fixed for every window like `discount_base_year`, rather than
-   the window's last year.  Reporting the costs across windows moved to item 1.
+   the window's last year.  Reporting the costs across windows moved to item 13.
 5. ~~**Existing-capacity tracking.**~~ Moved to item 15.
 
 ## Medium
 
-6. **Learning in myopic runs.** It is rejected for now (`ElectricitySequencer.check_myopic_config`,
-   TODO there).  Carry the earlier windows' builds into `supply_curve_learning`, settle `y0_learning`,
-   and check that linear learning's outer loop behaves within each window.
-7. **What the ledger carries.** Only capacity builds and retirements are carried today.  Check for
-   other year-over-year state (learning baseline, policy carry-over, others) and add it.
+6. ~~**Learning in myopic runs.**~~ Done:  each window's learning curves are rebased on the
+   earlier windows' builds (`ElectricitySequencer.prior_learning_builds`, summed by
+   `MyopicLedger.sum_before`; `ParamData.rebase_learning`), so linear and nonlinear learning
+   price builds as perfect foresight would on the same history.
+7. **What the ledger carries.** Only capacity builds and retirements are carried today (as
+   capacity, and as learning experience).  Check for other year-over-year state (policy
+   carry-over, others) and add it.
 8. **Status viewer polish.**
    - Remove the throw-away `__main__` demo (TODO in `myopic_status.py`).
    - Add overwriting rows, colour and width control.
@@ -51,7 +53,7 @@ Deferred items and `TODO` comments from the first myopic build-out (commits `97b
     year in `write_window`, each year from the window that last solved it, as the variables are.
 14. **Electricity myopic docs.**  `docs/models/electricity_myopic.md` is an "In Work" placeholder.
     Write it:  the settings (learning, capacity expansion), the window's years and fixed $y_0$ /
-    $y_e$, the carry, and its limits.
+    $y_e$, the carry (capacity, and the learning-curve rebase), and its limits.
 15. **Build/retire accounting.**  The carry nets builds against retirements by (region, tech,
     step), clipping a negative net to 0 (TODO in `ParamData.add_carried_capacity`) and silently
     taking early retirements out of new builds at the same location.  Vintage the capacity and

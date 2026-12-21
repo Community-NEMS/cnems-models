@@ -57,7 +57,8 @@ _LEARNING_TOLERANCE = 100.0
 _LEARNING_MAX_ITER = 20
 
 # the variables each accepted myopic window writes through the ledger:  every core output variable.
-# Only capacity_builds and capacity_retirements carry into later windows (carried_capacity).
+# Only capacity_builds and capacity_retirements carry into later windows (carried_capacity, and
+# prior_learning_builds for the builds' learning experience).
 LEDGER_VARIABLES: tuple[str, ...] = tuple(core_variable_indices)
 
 
@@ -141,6 +142,7 @@ class ElectricitySequencer(MyopicModelSequencer[PowerModel, ElecConfig, ParamDat
         strict: bool | None = None,
         window_years: Collection[int] | None = None,
         carried_myopic_capacity: Mapping[tuple[str, str, int], float] | None = None,
+        prior_learning_builds: Mapping[str, float] | None = None,
     ) -> tuple[ModelSets, ParamData]:
         """Preprocess the inputs, apply the update packages, and validate the result.
 
@@ -161,6 +163,9 @@ class ElectricitySequencer(MyopicModelSequencer[PowerModel, ElecConfig, ParamDat
         carried_myopic_capacity : Mapping[tuple[str, str, int], float], optional
             Net MW from earlier myopic windows, added to ``available_capacity`` (see
             :class:`ParamData`).
+        prior_learning_builds : Mapping[str, float], optional
+            MW built by each technology in earlier myopic windows; the learning curves are
+            rebased on it (see :meth:`ParamData.rebase_learning`).
 
         Returns
         -------
@@ -181,6 +186,7 @@ class ElectricitySequencer(MyopicModelSequencer[PowerModel, ElecConfig, ParamDat
             model_config,
             model_sets,
             carried_myopic_capacity=carried_myopic_capacity,
+            prior_learning_builds=prior_learning_builds,
         )
         logger.debug(
             'Model parameter inputs produced with %d dataframes and %d dictionaries',
@@ -468,21 +474,6 @@ class ElectricitySequencer(MyopicModelSequencer[PowerModel, ElecConfig, ParamDat
         """The results tables of :data:`LEDGER_VARIABLES`."""
         return [TABLE_NAME[name] for name in LEDGER_VARIABLES]
 
-    def check_myopic_config(self, model_config: ElecConfig) -> None:
-        """Reject electricity settings a myopic run does not support.
-
-        Raises
-        ------
-        ValueError
-            If expansion learning is enabled.
-        """
-        # TODO:  carry prior windows' builds into supply_curve_learning to support learning
-        if model_config.expansion_learning_type is not ExpansionLearningType.DISABLED:
-            raise ValueError(
-                'myopic runs do not yet support expansion learning; set '
-                "expansion_learning_type = 'disabled'"
-            )
-
     def load_window(
         self, common_config: CommonConfig, model_config: ElecConfig, mi: MyopicIndex
     ) -> ParamData:
@@ -501,13 +492,15 @@ class ElectricitySequencer(MyopicModelSequencer[PowerModel, ElecConfig, ParamDat
         -------
         ParamData
             The validated data for ``mi.included_analysis_years``, its ``available_capacity``
-            raised by the net capacity the ledger holds from before ``mi.base_year``.
+            raised by the net capacity the ledger holds from before ``mi.base_year``, and its
+            learning curves rebased on the builds from before it.
         """
         _, params = self.load_data(
             common_config,
             model_config,
             window_years=mi.included_analysis_years,
             carried_myopic_capacity=self.carried_capacity(mi),
+            prior_learning_builds=self.prior_learning_builds(mi),
         )
         return params
 
@@ -526,10 +519,10 @@ class ElectricitySequencer(MyopicModelSequencer[PowerModel, ElecConfig, ParamDat
         """
         net: defaultdict[tuple[str, str, int], float] = defaultdict(float)
         for name, sign in (('capacity_builds', 1.0), ('capacity_retirements', -1.0)):
-            rows = self.ledger.read(
-                TABLE_NAME[name], ('region', 'tech', 'step', name), before_year=mi.base_year
+            sums = self.ledger.sum_before(
+                TABLE_NAME[name], name, ('region', 'tech', 'step'), before_year=mi.base_year
             )
-            for region, tech, step, mw in rows:
+            for (region, tech, step), mw in sums.items():
                 if mw:
                     net[region, tech, step] += sign * mw
         if net:
@@ -540,6 +533,26 @@ class ElectricitySequencer(MyopicModelSequencer[PowerModel, ElecConfig, ParamDat
                 mi,
             )
         return dict(net)
+
+    def prior_learning_builds(self, mi: MyopicIndex) -> dict[str, float]:
+        """Gross capacity built by each technology before ``mi.base_year``, from the ledger.
+
+        The learning experience earlier windows leave to this one:  builds across every region
+        and step, retirements not netted, as the learning curve counts them.
+
+        Parameters
+        ----------
+        mi : MyopicIndex
+            The window about to be loaded.
+
+        Returns
+        -------
+        dict[str, float]
+            MW by technology; empty before any window is recorded.
+        """
+        name = 'capacity_builds'
+        sums = self.ledger.sum_before(TABLE_NAME[name], name, ('tech',), before_year=mi.base_year)
+        return {tech: mw for (tech,), mw in sums.items() if mw}
 
     def write_window(self, mi: MyopicIndex, status: IterationStatus) -> None:
         """Write the accepted window's :data:`LEDGER_VARIABLES` to the ledger and log its outcome.

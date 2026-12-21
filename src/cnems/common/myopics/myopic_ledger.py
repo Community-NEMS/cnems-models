@@ -132,6 +132,46 @@ class MyopicLedger:
         with closing(connect(self.db_path)) as conn:
             return conn.execute(sql, params).fetchall()
 
+    def sum_before(
+        self, table: str, value: str, by: Sequence[str], before_year: int
+    ) -> dict[tuple, float]:
+        """Sum this scenario's ``value`` over the years before ``before_year``, grouped by ``by``.
+
+        Rows with a NULL ``value`` are skipped.
+
+        Parameters
+        ----------
+        table : str
+            A ledger table.
+        value : str
+            The column to sum.
+        by : Sequence[str]
+            The columns to group by; at least one.
+        before_year : int
+            Only rows with ``year`` before this are summed.
+
+        Returns
+        -------
+        dict[tuple, float]
+            The sum by the tuple of ``by`` values; empty if no rows match.
+
+        Raises
+        ------
+        ValueError
+            If ``by`` is empty, or ``table`` is not a ledger table or lacks one of the columns.
+        """
+        if not by:
+            raise ValueError('sum_before needs at least one column to group by')
+        self._check(table, (value, *by))
+        groups = _quote(by)
+        sql = (
+            f'SELECT {groups}, SUM("{value}") FROM "{table}" '
+            f'WHERE scenario = ? AND year < ? AND "{value}" IS NOT NULL GROUP BY {groups}'
+        )
+        with closing(connect(self.db_path)) as conn:
+            rows = conn.execute(sql, (self.scenario, before_year)).fetchall()
+        return {tuple(row[:-1]): row[-1] for row in rows}
+
     def drop_years(self, from_year: int) -> list[int]:
         """Delete this scenario's rows for ``from_year`` and later from every ledger table.
 

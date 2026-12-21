@@ -42,7 +42,7 @@ class StandaloneMyopicDriver:
 
     def run(
         self, common_config: CommonConfig, remainder: dict[str, Any], debug: bool = False
-    ) -> None:
+    ) -> list[IterationStatus]:
         """Claim the output folder, start the run log, and run each selected model myopically.
 
         Every model's config is built and checked before any model runs, so a config problem
@@ -60,6 +60,12 @@ class StandaloneMyopicDriver:
         debug : bool, optional
             Log at DEBUG rather than INFO.  False by default.
 
+        Returns
+        -------
+        list of IterationStatus
+            Each model's worst accepted window status
+            (:meth:`MyopicModelSequencer.myopic_run_status`), in run order.
+
         Raises
         ------
         ValueError
@@ -76,14 +82,19 @@ class StandaloneMyopicDriver:
         viewer.write_header()
         db_path, scenario = common_config.database_path, common_config.scenario_name
         reset_scenario(db_path, common_config)
+        statuses: list[IterationStatus] = []
         try:
             for model_type, sequencer, model_config in runs:
                 logger.info('Running %s standalone myopic', model_type)
                 self.run_model(sequencer, model_type, common_config, model_config, viewer=viewer)
+                # None only if the model had no windows, which leaves nothing to report
+                if (status := sequencer.myopic_run_status()) is not None:
+                    statuses.append(status)
         except Exception:
             set_run_status(db_path, scenario, 'failed')
             raise
         set_run_status(db_path, scenario, 'complete')
+        return statuses
 
     @staticmethod
     def _prepare(

@@ -81,10 +81,10 @@ and validation) are a separate method, `ElectricitySequencer.load_data`, which r
 
 | Code | Outcome |
 |:-----|:--------|
-| 0 | Standalone `BEST`/`USABLE`, coupled `CONVERGED`, or `rps_feasibility` |
-| 1 | Solve `ERROR` or coupled `RunStatus.ERROR` |
+| 0 | Standalone `BEST`/`USABLE`, myopic with every accepted window `BEST`/`USABLE`, coupled `CONVERGED`, or `rps_feasibility` |
+| 1 | Solve `ERROR`, a myopic window that fails and cannot be reverted, or coupled `RunStatus.ERROR` |
 | 2 | Coupled `ITERATION_LIMIT` or `UNKNOWN` |
-| 3 | Standalone `PENALTY` (results still written) |
+| 3 | Standalone `PENALTY`, or a myopic run that accepted a `PENALTY` window (results still written) |
 
 Across multiple models or default configs, the most severe code wins (`1, 2, 3, 0`).
 

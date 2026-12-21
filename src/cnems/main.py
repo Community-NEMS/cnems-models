@@ -80,7 +80,8 @@ def main(config_path: Path, debug: bool = False) -> int:
         case RunMode.STANDALONE:
             codes = [EXIT_CODES[s] for s in run_standalone(common_config, remainder, debug=debug)]
         case RunMode.STANDALONE_MYOPIC:
-            StandaloneMyopicDriver().run(common_config, remainder, debug=debug)
+            statuses = StandaloneMyopicDriver().run(common_config, remainder, debug=debug)
+            codes = [EXIT_CODES[s] for s in statuses]
         case RunMode.RPS_FEASIBILITY:
             run_rps_feasibility(common_config, remainder, debug=debug)
         case RunMode.INTEGRATED_JACOBI:

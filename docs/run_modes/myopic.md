@@ -43,7 +43,7 @@ mode = "standalone myopic"
 models_to_run = ['electricity']
 aggregate_start_year = 2023
 summary_years = [2025, 2030, 2035, 2040]
-database_path = "cnems_db.sqlite"  # results database; the default, in the working directory
+database_path = "cnems_db.sqlite"  # results database; the default, under output_path
 # ... the rest of [common] as for a standalone run
 
 [common.myopic]
@@ -56,11 +56,10 @@ Then run it like any other config:
 
 ```sh
 pixi shell
-cnems run_configs/myopic_elec_config.toml
+cnems <config.toml>
 ```
 
-`run_configs/myopic_elec_config.toml` is a working example on regions 7–9 with capacity
-expansion on.
+where `<config.toml>` is your run config.
 
 | Key                    | Type   | Meaning                                                                         |
 |:-----------------------|:-------|:--------------------------------------------------------------------------------|
@@ -162,8 +161,11 @@ rule covers all three ways a window can start:
 - **Reversion:** the widened window starts earlier, so the years it now covers are dropped too.
 
 The ledger lives in the results database at `CommonConfig.database_path` (by default
-`cnems_db.sqlite` in the working directory). A run that reuses a scenario name overwrites that
-scenario's earlier rows.
+`cnems_db.sqlite` under `output_path`; a relative path resolves there, an absolute one is kept).
+A run that reuses a scenario name first deletes everything the database holds under that name,
+every model's results included, so the name always holds the latest run. The output folder is
+not reused: a repeated name gets a suffixed folder (`<scenario>_1`, ...), as in other run
+modes.
 
 ### Reversion
 

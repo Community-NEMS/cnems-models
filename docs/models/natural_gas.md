@@ -527,8 +527,7 @@ coupling parameters rather than a basis.
 
 ## Myopic runs
 
-The model runs in the [standalone myopic](../run_modes/myopic.md) run mode
-(`run_configs/myopic_ng.toml` is an example). Nothing carries from one window to the next: every
+The model runs in the [standalone myopic](../run_modes/myopic.md) run mode. Nothing carries from one window to the next: every
 constraint holds within a single year (storage injection and withdrawal balance each year, and
 no inventory is carried), pipeline and LNG capacities are inputs rather than decisions, and the
 objective is an undiscounted sum over years. A myopic run therefore gives the perfect-foresight

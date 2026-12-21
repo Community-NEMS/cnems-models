@@ -111,8 +111,9 @@ class MyopicModelSequencer[ModelT: IntegratedModel, ConfigT: ModelConfig, DataT]
     def start_myopic_run(self, common_config: CommonConfig) -> None:
         """Register the scenario and open an empty ledger on the run's database.
 
-        The scenario's rows in the ledger tables are cleared, so a run reusing a scenario name
-        overwrites the earlier run's results.
+        The scenario's rows in this model's ledger tables are cleared.  Under
+        :meth:`StandaloneMyopicDriver.run` the scenario has already been reset, every model's
+        results included, so this matters only when the model is run on its own (``run_model``).
 
         Parameters
         ----------

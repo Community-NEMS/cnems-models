@@ -46,7 +46,7 @@ class CommonConfig(BaseModel):
     common_data_path: Path
     residential_data_path: Path
     output_path: Path
-    # results database; a relative path resolves against the working directory
+    # results database; a relative path resolves under ``output_path``
     database_path: Path = Path('cnems_db.sqlite')
     scenario_name: str
     temporal_resolution: str
@@ -173,7 +173,8 @@ class CommonConfig(BaseModel):
         """Resolve the common-data/output/residential paths against PROJECT_ROOT.
 
         The output and residential paths are also checked for usability; ``common_data_path`` is
-        not, since some models (e.g. natural gas) carry a placeholder that does not exist.
+        not, since some models (e.g. natural gas) carry a placeholder that does not exist.  A
+        relative ``database_path`` is resolved under the output path; an absolute one is kept.
         """
         # TODO:  remove the assumption here that the path is relative to project root
         self.common_data_path = PROJECT_ROOT / self.common_data_path
@@ -185,6 +186,7 @@ class CommonConfig(BaseModel):
             raise ValueError(
                 f'Output path {self.output_path} is not a usable directory: {e}'
             ) from e
+        self.database_path = self.output_path / self.database_path
         self.residential_data_path = PROJECT_ROOT / self.residential_data_path
         if not self.residential_data_path.is_dir():
             raise ValueError(

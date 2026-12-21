@@ -23,10 +23,11 @@ def create_db(path: Path, schemas: list[Path]) -> None:
     Parameters
     ----------
     path : Path
-        Database file; created if missing.
+        Database file; created, with its parent folders, if missing.
     schemas : list[Path]
         SQL script files, executed in order.
     """
+    path.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(path)) as conn:
         for schema in schemas:
             conn.executescript(Path(schema).read_text())

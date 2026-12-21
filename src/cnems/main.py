@@ -8,7 +8,6 @@ from warnings import deprecated
 
 # Import python modules
 from cnems.common.common_config import parse_config_file
-from cnems.common.database.create_db import CORE_SCHEMA, create_db
 from cnems.common.models_modes import RunMode
 from cnems.common.utilities import get_args
 from cnems.definitions import PROJECT_ROOT
@@ -53,8 +52,6 @@ def main(config_path: Path, debug: bool = False) -> None:
         Debug mode; currently only sets the standalone run log to DEBUG.  False by default.
     """
     common_config, remainder = parse_config_file(config_path)
-    # the schema only adds missing tables, so an existing database is kept
-    create_db(common_config.database_path, [CORE_SCHEMA])
     # only an iterative run reports a run status
     run_status: RunStatus | None = None
 

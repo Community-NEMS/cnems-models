@@ -292,3 +292,20 @@ def test_accounting_from_toml(config_kwargs, tmp_path):
     config, remainder = CommonConfig.from_toml(path)
     assert config.accounting.model_dump() == CUSTOM_ACCOUNTING
     assert remainder == {'other_section': {'flag': True}}
+
+
+def test_database_path_resolves_under_output_path(config_kwargs, tmp_path):
+    """A relative ``database_path`` (the default included) lands under ``output_path``."""
+    default = CommonConfig(**config_kwargs)
+    assert default.database_path == default.output_path / 'cnems_db.sqlite'
+
+    nested = CommonConfig(**config_kwargs | {'database_path': 'db/results.sqlite'})
+    assert nested.database_path == nested.output_path / 'db' / 'results.sqlite'
+
+
+def test_absolute_database_path_is_kept(config_kwargs, tmp_path):
+    """An absolute ``database_path`` is kept, so re-validating a config leaves it unchanged."""
+    path = tmp_path / 'elsewhere' / 'results.sqlite'
+    config = CommonConfig(**config_kwargs | {'database_path': path})
+    assert config.database_path == path
+    assert CommonConfig.model_validate(config.model_dump()).database_path == path

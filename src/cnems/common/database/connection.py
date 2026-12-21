@@ -65,6 +65,32 @@ def register_scenario(db_path: Path, common_config: CommonConfig, status: str = 
     logger.info('Registered scenario %r in %s', common_config.scenario_name, db_path)
 
 
+def reset_scenario(db_path: Path, common_config: CommonConfig, status: str = 'running') -> None:
+    """Delete everything held under this run's scenario name, then register it afresh.
+
+    The ``scenario`` row is deleted with foreign keys on, so every results table's rows for the
+    scenario go with it, every model's and ``objective_results`` included.  Other scenarios are
+    untouched.
+
+    Parameters
+    ----------
+    db_path : Path
+        The database file; created if missing.
+    common_config : CommonConfig
+        The run's config; ``scenario_name`` is the key, the whole config is stored as JSON.
+    status : str, optional
+        The run status to record.  ``'running'`` by default.
+    """
+    create_db(db_path, [CORE_SCHEMA])
+    with closing(connect(db_path)) as conn, conn:
+        conn.execute('DELETE FROM scenario WHERE name = ?', (common_config.scenario_name,))
+        conn.execute(
+            'INSERT INTO scenario (name, common_config, run_status) VALUES (?, ?, ?)',
+            (common_config.scenario_name, common_config.model_dump_json(), status),
+        )
+    logger.info('Reset scenario %r in %s', common_config.scenario_name, db_path)
+
+
 def set_run_status(db_path: Path, scenario: str, status: str) -> None:
     """Set the ``run_status`` of a registered scenario.
 

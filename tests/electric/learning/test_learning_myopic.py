@@ -14,7 +14,7 @@ a myopic run on the mini model that prices its later window on that experience.
 from pathlib import Path
 
 import pytest
-from pyomo.environ import value
+from pyomo.environ import SolverFactory, value
 
 from cnems.common.models_modes import ModelType, RunMode
 from cnems.common.myopics.myopic_config import MyopicConfig
@@ -94,6 +94,8 @@ def test_myopic_window_learns_from_earlier_builds(
     read back from the ledger, set the learned unit cost of a 2031 build to the cost on the input
     curve after that much experience, in both learning modes.
     """
+    if learning == 'nonlinear' and not SolverFactory('ipopt').available(exception_flag=False):
+        pytest.skip('nonlinear learning requires ipopt, which is not in this environment')
     add_solar_learning(mini_data)
     patch_loaders(monkeypatch, mini_data)
     common_config, elec_config = mini_configs(

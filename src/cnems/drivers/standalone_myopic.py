@@ -19,7 +19,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from cnems.common.common_config import CommonConfig, ModelConfig
-from cnems.common.database.connection import set_run_status
+from cnems.common.database.connection import reset_scenario, set_run_status
 from cnems.common.model_sequencer import IterationStatus
 from cnems.common.models_modes import ModelType, resolve_models_to_run
 from cnems.common.myopics.myopic_index import MyopicIndex, MyopicIndexer
@@ -46,8 +46,10 @@ class StandaloneMyopicDriver:
         """Claim the output folder, start the run log, and run each selected model myopically.
 
         Every model's config is built and checked before any model runs, so a config problem
-        fails the whole run up front, with each problem logged.  The scenario's ``run_status`` in
-        the results database ends ``'complete'``, or ``'failed'`` if a model's run raises.
+        fails the whole run up front, with each problem logged.  Then everything the results
+        database holds under the scenario name, every model's results, is deleted, so the name
+        holds only this run.  The scenario's ``run_status`` ends ``'complete'``, or ``'failed'``
+        if a model's run raises.
 
         Parameters
         ----------
@@ -73,6 +75,7 @@ class StandaloneMyopicDriver:
         viewer = MyopicStatusViewer(common_config.summary_years)
         viewer.write_header()
         db_path, scenario = common_config.database_path, common_config.scenario_name
+        reset_scenario(db_path, common_config)
         try:
             for model_type, sequencer, model_config in runs:
                 logger.info('Running %s standalone myopic', model_type)

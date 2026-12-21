@@ -43,9 +43,14 @@ class StubSequencer(MyopicModelSequencer[Any, Any, Any]):
         self._mi: MyopicIndex | None = None
 
     @property
-    def ledger_tables(self) -> list[str]:
+    def model_type(self) -> ModelType:
+        """Stands in for electricity."""
+        return ModelType.ELECTRICITY
+
+    @property
+    def ledger_variables(self) -> dict[str, tuple[str, list[str]]]:
         """The one table the stub writes."""
-        return ['unmet_load']
+        return {'unmet_load': ('unmet_load', ['region', 'year', 'hour'])}
 
     def load_window(self, common_config: CommonConfig, model_config: Any, mi: MyopicIndex) -> None:
         """Retain the config and window."""

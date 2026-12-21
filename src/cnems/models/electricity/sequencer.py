@@ -17,7 +17,6 @@ from pyomo.opt import check_optimal_termination
 from pyomo.util.infeasible import log_infeasible_constraints
 
 from cnems.common.common_config import CommonConfig
-from cnems.common.database.connection import write_objective
 from cnems.common.database.table_names import TABLE_NAME
 from cnems.common.model_sequencer import IterationStatus
 from cnems.common.models_modes import ModelType
@@ -470,9 +469,14 @@ class ElectricitySequencer(MyopicModelSequencer[PowerModel, ElecConfig, ParamDat
     # ---- myopic hooks (see MyopicModelSequencer) ----
 
     @property
-    def ledger_tables(self) -> list[str]:
-        """The results tables of :data:`LEDGER_VARIABLES`."""
-        return [TABLE_NAME[name] for name in LEDGER_VARIABLES]
+    def model_type(self) -> ModelType:
+        """``ModelType.ELECTRICITY``."""
+        return ModelType.ELECTRICITY
+
+    @property
+    def ledger_variables(self) -> dict[str, tuple[str, list[str]]]:
+        """:data:`LEDGER_VARIABLES`, each with its results table and index column names."""
+        return {name: (TABLE_NAME[name], get_known_column_names(name)) for name in LEDGER_VARIABLES}
 
     def load_window(
         self, common_config: CommonConfig, model_config: ElecConfig, mi: MyopicIndex
@@ -553,53 +557,3 @@ class ElectricitySequencer(MyopicModelSequencer[PowerModel, ElecConfig, ParamDat
         name = 'capacity_builds'
         sums = self.ledger.sum_before(TABLE_NAME[name], name, ('tech',), before_year=mi.base_year)
         return {tech: mw for (tech,), mw in sums.items() if mw}
-
-    def write_window(self, mi: MyopicIndex, status: IterationStatus) -> None:
-        """Write the accepted window's :data:`LEDGER_VARIABLES` to the ledger and log its outcome.
-
-        Every index of each variable is written, one row per index in the window's analysis
-        years.  A variable the model lacks under its switches (e.g. ``capacity_builds`` without
-        capacity expansion, the trade variables without regional exchange) is skipped.
-
-        Parameters
-        ----------
-        mi : MyopicIndex
-            The window just accepted.
-        status : IterationStatus
-            Its solve status.
-        """
-        instance = self.model
-        for name in LEDGER_VARIABLES:
-            var = instance.component(name)
-            # some variables are not present, depending on gates/switches...
-            if var is None:
-                continue
-            columns = [*get_known_column_names(name), name]
-            rows = (
-                (*(idx if isinstance(idx, tuple) else (idx,)), pyo.value(v, exception=False))
-                for idx, v in var.items()
-            )
-            self.ledger.write(TABLE_NAME[name], columns, rows)
-        logger.info(
-            'Myopic window %s accepted:  status %s, objective %0.2f',
-            mi,
-            status.name,
-            self.get_objective_value(),
-        )
-
-    def postprocess_myopic_run(self) -> None:
-        """Write the run's ``objective_results`` row:  its worst window status, no objective.
-
-        A myopic run has no whole-run objective (the window objectives overlap when ``view``
-        exceeds ``step``), so ``objective`` is NULL; each window's objective is logged as it is
-        accepted.
-        """
-        status = self.myopic_run_status()
-        write_objective(
-            self.common_config.database_path,
-            self.common_config.scenario_name,
-            ModelType.ELECTRICITY.value,
-            status.name if status else 'NONE',
-            None,
-        )
-        logger.info('Myopic run complete:  status %s', status.name if status else None)

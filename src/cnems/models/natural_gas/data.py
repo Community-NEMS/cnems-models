@@ -1028,7 +1028,10 @@ class NGData(TypedDict):
 
 
 def load_all(
-    ng_config: NGConfig, common_config: CommonConfig, superseded: Collection[str] = ()
+    ng_config: NGConfig,
+    common_config: CommonConfig,
+    superseded: Collection[str] = (),
+    years: Collection[int] | None = None,
 ) -> NGData:
     """Load all NG model parameters from CSV files.
 
@@ -1038,10 +1041,12 @@ def load_all(
         Supplies ``input_path`` (whose ``parameters/`` and ``properties/`` subdirectories the
         loaders read from) and ``region_filter``.
     common_config : CommonConfig
-        Supplies ``summary_years``, the years demand is projected over.
+        Supplies ``summary_years``, the model years unless ``years`` is given.
     superseded : Collection[str], optional
         Demand sectors an inbound update package will set, whose growth projection is therefore
         gated off; see ``NGUpdateReader.superseded_sectors`` and :func:`project_demand`.
+    years : Collection[int], optional
+        The model years, e.g. a myopic window's; ``common_config.summary_years`` by default.
 
     Raises
     ------
@@ -1053,6 +1058,7 @@ def load_all(
     NGData
         One entry per loader; see the `NGData` field list for keys and value types.
     """
+    model_years = sorted(common_config.summary_years if years is None else years)
     data_path = ng_config.input_path / 'parameters'
     properties_path = ng_config.input_path / 'properties'
 
@@ -1065,7 +1071,7 @@ def load_all(
     demand = project_demand(
         demand_table=load_base_demand(data_path),
         growth_rate_table=load_demand_growth(data_path),
-        years=common_config.summary_years,
+        years=model_years,
         regions=region_data['regions_analyze'],
         sectors=sectors,
         superseded=superseded,
@@ -1078,7 +1084,7 @@ def load_all(
         'regions_international': region_data['regions_international'],
         'region_labels': region_data['region_labels'],
         'sectors': sectors,
-        'years': sorted(common_config.summary_years),
+        'years': model_years,
         'supply_cost_tiers': load_supply_cost_tiers(data_path),
         # Optional year-varying anchor path
         'supply_anchors': load_supply_anchors(data_path),

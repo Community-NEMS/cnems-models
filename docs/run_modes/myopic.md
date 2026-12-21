@@ -17,7 +17,7 @@ loads, is up to each model. Those details are on the model's own *Myopic Runs* p
 | Model       | Myopic runs                                     |
 |:------------|:------------------------------------------------|
 | Electricity | Supported: see [Myopic Runs](../models/electricity_myopic.md) |
-| Natural Gas | Not yet                                         |
+| Natural Gas | Supported: see [Myopic Runs](../models/natural_gas.md#myopic-runs) |
 
 
 Myopic runs are standalone only: each model runs on its own, with no update packages exchanged.
@@ -145,10 +145,12 @@ flowchart TD
 
 Each model's sequencer holds a `MyopicLedger` (`src/cnems/common/myopics/myopic_ledger.py`), the
 record of its accepted windows. Each accepted window writes its results as rows of the
-results-database tables the model names (for electricity, every core output variable), keyed by
+results-database tables the model names (every core output variable, and for natural gas the
+regional prices), keyed by
 scenario and analysis year, so the record can be cut at any year. Only decisions with a
 year-over-year effect carry into later windows: for electricity, capacity built or retired.
-Dispatch in a given hour is recorded but doesn't carry.
+Dispatch in a given hour is recorded but doesn't carry. Natural gas carries nothing, since no
+part of that model links one year to the next.
 
 The ledger follows one rule: before each window, drop every year at or after the window's base
 year. What is left is fixed history, and the model applies it when it loads the window. That one

@@ -6,7 +6,7 @@ Written with:  Claude Opus 5.5 (Anthropic)
 Contact:  jeff@westernspark.us
 Created on:  12/18/26
 
-Map of model variable names to their output tables in ``core_schema.sql``.
+Map of model component names to their output tables in ``core_schema.sql``.
 
 """
 
@@ -23,4 +23,22 @@ TABLE_NAME: dict[str, str] = {
     'trade_interregional': 'trade_interregional',
     'trade_international': 'trade_international',
     'unmet_load': 'unmet_load',
+}
+
+# natural gas model component name (the keys of the NG sequencer's ``LEDGER_VARIABLES``, plus
+# ``gas_price`` for the demand-balance dual) -> output table name in ``core_schema.sql``
+NG_TABLE_NAME: dict[str, str] = {
+    name: f'ng_{name}'
+    for name in (
+        'sstep',
+        'production_total',
+        'pipe_flow',
+        'lng_import',
+        'lng_export_step',
+        'stor_inject',
+        'stor_withdraw',
+        'unserved',
+        'slack_demand',
+        'gas_price',
+    )
 }

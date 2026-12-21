@@ -5,7 +5,7 @@ Deferred items and `TODO` comments from the first myopic build-out (commits `97b
 ## High
 
 1. ~~**Output export.**~~ Done:  accepted windows write every core output variable to the results
-   database (`ElectricitySequencer.write_window`), each year from the last window that solved it,
+   database (`MyopicModelSequencer.write_window`), each year from the last window that solved it,
    and `postprocess_myopic_run` writes an `objective_results` row with a NULL objective.  Period
    costs moved to item 13.
 2. ~~**Documentation.**~~ Done: `docs/run_modes/myopic.md` (the run mode), a future-work note in
@@ -40,7 +40,8 @@ Deferred items and `TODO` comments from the first myopic build-out (commits `97b
 
 ## Low / future
 
-9. **Multi-model myopic driver** in `cnems.integrator`, and myopic hooks for the other models.
+9. **Multi-model myopic driver** in `cnems.integrator`, and myopic hooks for the other models
+   (natural gas has them; it carries nothing between windows).
    Includes cross-model reversion: should one model's failed solve revert another, or keep it in
    stasis until the failed model catches up?
 10. **Update packages in myopic runs.** `load_window` and `build_from_data` don't apply inbound

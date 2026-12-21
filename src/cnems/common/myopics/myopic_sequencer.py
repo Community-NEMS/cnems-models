@@ -13,11 +13,16 @@ The per-model hooks a sequencer implements to support myopic execution.  The myo
 
 import logging
 from abc import abstractmethod
+from collections.abc import Mapping, Sequence
+
+from pyomo.core.base.block import BlockData
+from pyomo.environ import value
 
 from cnems.common.common_config import CommonConfig, ModelConfig
-from cnems.common.database.connection import register_scenario
+from cnems.common.database.connection import register_scenario, write_objective
 from cnems.common.integrated_model import IntegratedModel
 from cnems.common.model_sequencer import IterationStatus, ModelSequencer
+from cnems.common.models_modes import ModelType
 from cnems.common.myopics.myopic_index import MyopicIndex
 from cnems.common.myopics.myopic_ledger import MyopicLedger
 from cnems.common.update_package import ExchangeSpec
@@ -68,9 +73,24 @@ class MyopicModelSequencer[ModelT: IntegratedModel, ConfigT: ModelConfig, DataT]
 
     @property
     @abstractmethod
-    def ledger_tables(self) -> list[str]:
-        """The results-database tables this model carries between windows."""
+    def model_type(self) -> ModelType:
+        """The model this sequencer runs, as named in the results database."""
         ...
+
+    @property
+    @abstractmethod
+    def ledger_variables(self) -> Mapping[str, tuple[str, Sequence[str]]]:
+        """The model components each accepted window writes, and where.
+
+        Keyed by component name (a ``Var`` or ``Expression`` on :attr:`model`), each value is the
+        results table and the column names of the component's index, in index order.
+        """
+        ...
+
+    @property
+    def ledger_tables(self) -> list[str]:
+        """The results-database tables the ledger owns:  those of :attr:`ledger_variables`."""
+        return [table for table, _ in self.ledger_variables.values()]
 
     @property
     def window_status(self) -> dict[int, IterationStatus]:
@@ -179,12 +199,57 @@ class MyopicModelSequencer[ModelT: IntegratedModel, ConfigT: ModelConfig, DataT]
         self._window_status[mi.base_year] = status
         self.write_window(mi, status)
 
-    @abstractmethod
     def write_window(self, mi: MyopicIndex, status: IterationStatus) -> None:
-        """Write the accepted window's results to the ledger and log its outcome."""
-        ...
+        """Write the accepted window's :attr:`ledger_variables` to the ledger and log its outcome.
 
-    @abstractmethod
+        Every index of each component is written, one row per index in the window's analysis
+        years.  A component the model lacks under its switches is skipped.  Extend this (calling
+        ``super()``) to write results that are not component values, such as duals.
+
+        Parameters
+        ----------
+        mi : MyopicIndex
+            The window just accepted.
+        status : IterationStatus
+            Its solve status.
+        """
+        model = self.model
+        if not isinstance(model, BlockData):
+            raise TypeError(f'write_window needs a pyomo model, not {type(model).__name__}')
+        for name, (table, index_columns) in self.ledger_variables.items():
+            component = model.component(name)
+            # some components are not present, depending on gates/switches...
+            if component is None:
+                continue
+            rows = (
+                (*(idx if isinstance(idx, tuple) else (idx,)), value(v, exception=False))
+                for idx, v in component.items()
+            )
+            self.ledger.write(table, [*index_columns, name], rows)
+        logger.info(
+            'Myopic window %s accepted:  status %s, objective %0.2f',
+            mi,
+            status.name,
+            self.get_objective_value(),
+        )
+
     def postprocess_myopic_run(self) -> None:
-        """Process the results of the whole myopic run."""
-        ...
+        """Write the run's ``objective_results`` row:  its worst window status, no objective.
+
+        A myopic run has no whole-run objective (the window objectives overlap when ``view``
+        exceeds ``step``), so ``objective`` is NULL; each window's objective is logged as it is
+        accepted.
+        """
+        status = self.myopic_run_status()
+        write_objective(
+            self.common_config.database_path,
+            self.common_config.scenario_name,
+            self.model_type.value,
+            status.name if status else 'NONE',
+            None,
+        )
+        logger.info(
+            '%s myopic run complete:  status %s',
+            self.model_type.value,
+            status.name if status else None,
+        )

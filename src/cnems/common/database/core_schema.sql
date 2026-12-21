@@ -11,6 +11,10 @@
 -- Region and tech ids are TEXT, as the model holds them (e.g. ``'7'``, ``'10_seasonal'``):
 -- INTEGER affinity would store ``'7'`` as ``7``, which no longer matches the model's key when
 -- read back.
+--
+-- Natural gas: one ``ng_``-prefixed table per entry in ``LEDGER_VARIABLES``
+-- (cnems.models.natural_gas.sequencer), laid out the same way, plus ``ng_gas_price``, the
+-- regional price (the demand-balance dual).  Supply steps are TEXT (``'step1'``).
 
 CREATE TABLE IF NOT EXISTS scenario (
     name          TEXT PRIMARY KEY,                                -- CommonConfig.scenario_name
@@ -140,5 +144,102 @@ CREATE TABLE IF NOT EXISTS unmet_load (
     hour       INTEGER NOT NULL,
     unmet_load REAL,
     PRIMARY KEY (scenario, region, year, hour),
+    FOREIGN KEY (scenario) REFERENCES scenario (name) ON DELETE CASCADE
+);
+
+-- ---- natural gas ----
+
+CREATE TABLE IF NOT EXISTS ng_sstep (
+    scenario TEXT    NOT NULL,
+    region   TEXT    NOT NULL,
+    step     TEXT    NOT NULL,
+    year     INTEGER NOT NULL,
+    sstep    REAL,
+    PRIMARY KEY (scenario, region, step, year),
+    FOREIGN KEY (scenario) REFERENCES scenario (name) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS ng_production_total (
+    scenario         TEXT    NOT NULL,
+    region           TEXT    NOT NULL,
+    year             INTEGER NOT NULL,
+    production_total REAL,
+    PRIMARY KEY (scenario, region, year),
+    FOREIGN KEY (scenario) REFERENCES scenario (name) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS ng_pipe_flow (
+    scenario    TEXT    NOT NULL,
+    origin      TEXT    NOT NULL,
+    destination TEXT    NOT NULL,
+    year        INTEGER NOT NULL,
+    pipe_flow   REAL,
+    PRIMARY KEY (scenario, origin, destination, year),
+    FOREIGN KEY (scenario) REFERENCES scenario (name) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS ng_lng_import (
+    scenario   TEXT    NOT NULL,
+    region     TEXT    NOT NULL,
+    partner    TEXT    NOT NULL,
+    year       INTEGER NOT NULL,
+    lng_import REAL,
+    PRIMARY KEY (scenario, region, partner, year),
+    FOREIGN KEY (scenario) REFERENCES scenario (name) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS ng_lng_export_step (
+    scenario        TEXT    NOT NULL,
+    region          TEXT    NOT NULL,
+    partner         TEXT    NOT NULL,
+    seg             INTEGER NOT NULL,
+    year            INTEGER NOT NULL,
+    lng_export_step REAL,
+    PRIMARY KEY (scenario, region, partner, seg, year),
+    FOREIGN KEY (scenario) REFERENCES scenario (name) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS ng_stor_inject (
+    scenario    TEXT    NOT NULL,
+    region      TEXT    NOT NULL,
+    year        INTEGER NOT NULL,
+    stor_inject REAL,
+    PRIMARY KEY (scenario, region, year),
+    FOREIGN KEY (scenario) REFERENCES scenario (name) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS ng_stor_withdraw (
+    scenario      TEXT    NOT NULL,
+    region        TEXT    NOT NULL,
+    year          INTEGER NOT NULL,
+    stor_withdraw REAL,
+    PRIMARY KEY (scenario, region, year),
+    FOREIGN KEY (scenario) REFERENCES scenario (name) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS ng_unserved (
+    scenario TEXT    NOT NULL,
+    region   TEXT    NOT NULL,
+    year     INTEGER NOT NULL,
+    unserved REAL,
+    PRIMARY KEY (scenario, region, year),
+    FOREIGN KEY (scenario) REFERENCES scenario (name) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS ng_slack_demand (
+    scenario     TEXT    NOT NULL,
+    region       TEXT    NOT NULL,
+    year         INTEGER NOT NULL,
+    slack_demand REAL,
+    PRIMARY KEY (scenario, region, year),
+    FOREIGN KEY (scenario) REFERENCES scenario (name) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS ng_gas_price (
+    scenario  TEXT    NOT NULL,
+    region    TEXT    NOT NULL,
+    year      INTEGER NOT NULL,
+    gas_price REAL,
+    PRIMARY KEY (scenario, region, year),
     FOREIGN KEY (scenario) REFERENCES scenario (name) ON DELETE CASCADE
 );

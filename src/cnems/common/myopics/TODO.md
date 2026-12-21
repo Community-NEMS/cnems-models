@@ -4,37 +4,21 @@ Deferred items and `TODO` comments from the first myopic build-out (commits `97b
 
 ## High
 
-1. **Output export.** Accepted windows write every core output variable to the results database
-   (`ElectricitySequencer.write_window`), and `postprocess_myopic_run` writes an
-   `objective_results` row with a NULL objective.  Export from the database at the end (CSVs for
-   the viewer, or point the viewer at the database).  Report each build's loan cost once, from
-   the window that records it: a window's objective leaves out the payments on earlier windows'
-   builds, which are sunk by then.
-2. **Documentation.** Done: `docs/run_modes/myopic.md` (the run mode), a future-work note in
+1. ~~**Output export.**~~ Done:  accepted windows write every core output variable to the results
+   database (`ElectricitySequencer.write_window`), each year from the last window that solved it,
+   and `postprocess_myopic_run` writes an `objective_results` row with a NULL objective.  Period
+   costs moved to item 13.
+2. ~~**Documentation.**~~ Done: `docs/run_modes/myopic.md` (the run mode), a future-work note in
    `docs/run_modes/integrated.md`, and the example `run_configs/myopic_elec_config.toml`.  Keep
-   them in step as items 1 and 9 land (the "no result files" warning, the integrated note).
-   `docs/models/electricity_myopic.md` is an "In Development" placeholder: write it once items 5-7
-   settle what a window loads and carries, covering the settings (learning, capacity expansion),
-   the window's years and fixed $y_0$ / $y_e$, the carry, and any limits left on it.
-3. **Tests beyond the smoke tests.** Not yet covered:
-   - reversion with a forced failure, including the backstop at the first year;
-   - `unmet_load_reversion` on and off for a PENALTY solve;
-   - `MyopicConfig` and `CommonConfig.check_myopic` validation;
-   - `ModelSets(window_years=...)`;
-   - `ParamData.add_carried_capacity` clipping;
-   - `MyopicLedger`;
-   - the viewer's error checks.
-   Prefer the mini model or a stub sequencer over the shipped data.
+   them in step as items 5-7, 9 and 13 land.  The electricity page moved to item 14.
+3. ~~**Tests beyond the smoke tests.**~~ Done:  reversion and the first-year backstop,
+   `unmet_load_reversion` on a PENALTY solve, `CommonConfig.check_myopic`, the ledger's checks,
+   and myopic without expansion against perfect foresight.  The `MyopicConfig` step/view check,
+   `add_carried_capacity` clipping and the status viewer's checks are left untested (low risk).
 4. ~~**Cost accounting across windows.**~~ Done: loan payments are costed through the run's
    `CommonConfig.horizon_end_year`, fixed for every window like `discount_base_year`, rather than
    the window's last year.  Reporting the costs across windows moved to item 1.
-5. **Existing-capacity tracking.** A negative net carry is clipped to 0 (TODO in
-   `ParamData.add_carried_capacity`): a window can't see a later drop in the data's own available
-   capacity below what it has already retired.  Track the retirements of existing capacity by
-   vintage instead.  The same double subtraction is silent where a location has both builds and
-   early retirements: it comes out of the new capacity, and nothing is clipped or logged.  On
-   regions 7-9, the carry was net negative (about -21 to -27 GW, mostly retirements); compare
-   against a perfect-foresight run.
+5. ~~**Existing-capacity tracking.**~~ Moved to item 15.
 
 ## Medium
 
@@ -62,3 +46,13 @@ Deferred items and `TODO` comments from the first myopic build-out (commits `97b
     Load once and filter per window, as in the flowchart, if run time matters.
 12. ~~**Ledger storage.**~~ Done: the ledger is rows in the SQLite results database
     (`CommonConfig.database_path`).
+13. **Period costs.**  Costs by period aren't captured:  the results database holds no cost terms.
+    Split the objective's terms (dispatch, unmet load, FOM, loan cost, trade, ramp, reserves) by
+    year in `write_window`, each year from the window that last solved it, as the variables are.
+14. **Electricity myopic docs.**  `docs/models/electricity_myopic.md` is an "In Work" placeholder.
+    Write it:  the settings (learning, capacity expansion), the window's years and fixed $y_0$ /
+    $y_e$, the carry, and its limits.
+15. **Build/retire accounting.**  The carry nets builds against retirements by (region, tech,
+    step), clipping a negative net to 0 (TODO in `ParamData.add_carried_capacity`) and silently
+    taking early retirements out of new builds at the same location.  Vintage the capacity and
+    keep builds and retirements of existing capacity in distinct tables.

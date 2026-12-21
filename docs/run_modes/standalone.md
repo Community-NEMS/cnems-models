@@ -38,7 +38,7 @@ log. It then builds the config of every model in `models_to_run` from the sectio
 names (`[elec_config]` → `ElecConfig`); if any section is missing or invalid, it logs each problem
 and fails the run before any model runs. It then calls each model's `run`: `build_model` →
 `solve_model` → `full_postprocess`, skipping postprocessing when the solve reports `ERROR`. A
-failed solve doesn't stop the other models, but once they finish the run raises, so the CLI exits
+failed solve doesn't stop the other models; once they finish, the CLI exits
 non-zero. For the electricity model:
 
 ```mermaid
@@ -76,6 +76,17 @@ and validation) are a separate method, `ElectricitySequencer.load_data`, which r
     `build_model` still hands the (empty) package list to the model's update reader. The reader
     does nothing in that case, so the model is built from its input files alone. The sequencer
     never calls `get_outbound_updates` in a standalone run.
+
+## Exit Codes
+
+| Code | Outcome |
+|:-----|:--------|
+| 0 | Standalone `BEST`/`USABLE`, coupled `CONVERGED`, or `rps_feasibility` |
+| 1 | Solve `ERROR` or coupled `RunStatus.ERROR` |
+| 2 | Coupled `ITERATION_LIMIT` or `UNKNOWN` |
+| 3 | Standalone `PENALTY` (results still written) |
+
+Across multiple models or default configs, the most severe code wins (`1, 2, 3, 0`).
 
 ## RPS Feasibility Runs
 

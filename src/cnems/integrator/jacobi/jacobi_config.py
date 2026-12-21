@@ -36,8 +36,6 @@ class JacobiConfig(IterativeSequencerConfig):
     convergence_iterations : int
         How many consecutive iterations every objective-bearing model must be stable for the
         run to stop.
-    worker_processes : int
-        Size of the worker pool the models solve in.
     monitor_delta_mode : DeltaMode
         How the iteration monitor shows each model's objective change.
     exchanges : list of str
@@ -47,5 +45,4 @@ class JacobiConfig(IterativeSequencerConfig):
     iteration_limit: PositiveInt
     epsilon: Annotated[float, Field(gt=0, le=1)]
     convergence_iterations: PositiveInt
-    worker_processes: PositiveInt
     monitor_delta_mode: DeltaMode

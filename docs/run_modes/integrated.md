@@ -31,7 +31,6 @@ created. Every key is required, and an unknown key is an error:
 | `iteration_limit`        | The most iterations to run                                                 |
 | `epsilon`                | Convergence tolerance, a ratio in (0, 1]: the largest relative objective change that counts as stable |
 | `convergence_iterations` | How many consecutive stable iterations end the run                         |
-| `worker_processes`       | Size of the worker pool the models solve in                                |
 | `monitor_delta_mode`     | How the monitor shows objective changes: `absolute`/`percent`              |
 | `exchanges`              | The update packages the models exchange, by package class name             |
 
@@ -45,8 +44,8 @@ selected models (`CrosswalkSet` in `src/cnems/integrator/region_crosswalk.py`), 
 two files once: weights finite, non-negative and summing to 1 per source region, and the same
 links both ways.
 
-The spec is handed to each model's sequencer: in the `IterationCall` for Jacobi workers, at
-construction for Gauss-Seidel. Each writer builds only its model's share of the exchanges, so a
+The spec is handed to each model's sequencer at construction: in its worker process for Jacobi,
+in the control process for Gauss-Seidel. Each writer builds only its model's share of the exchanges, so a
 standalone run, or a model with nothing to send, writes nothing.
 
 Region filters are allowed only when the filtered regions are closed under the crosswalk: every
@@ -95,9 +94,9 @@ side by side, at the cost of results that take one iteration to reach the other 
 
 ```mermaid
 flowchart TD
-    S["Parse run config<br/>set up control-loop logging and a worker <code>Pool</code>"] --> I
-    I["Iteration k<br/>one <code>IterationCall</code> per model,<br/>carrying the packages routed to it"] --> P
-    subgraph P ["In parallel: Pool.map(driver, calls)"]
+    S["Parse run config<br/>set up control-loop logging and one <code>ModelWorker</code> per model"] --> I
+    I["Iteration k<br/>submit <code>jacobi_step</code> to each worker,<br/>with the packages routed to it"] --> P
+    subgraph P ["In parallel: one worker process per model"]
         direction LR
         E["Electricity<br/>build + <code>solve_iteration</code>"]
         N["Natural gas<br/>build + <code>solve_iteration</code>"]
@@ -112,8 +111,11 @@ flowchart TD
     C -- yes --> Z["Return the run status<br/>and iteration results"]
 ```
 
-Within one iteration, each worker (`driver`) looks up its model's sequencer in the model registry
-(`REGISTRY` in `src/cnems/models/registry.py`) and runs:
+Each model runs in its own worker process for the whole run, a `ModelWorker`
+(`src/cnems/integrator/model_worker.py`). The worker creates the model's sequencer from the model
+registry (`REGISTRY` in `src/cnems/models/registry.py`) when it starts and holds it between
+iterations; only configs, packages and results cross between processes. Within one iteration,
+each worker runs `jacobi_step` on its sequencer:
 
 1. `build_model(common_config, model_config, update_packages=...)`: load the model's inputs, then
    apply the packages routed to it (see [Inter-model Communication](#inter-model-communication)),
@@ -129,13 +131,14 @@ rebuilding.
 Things to know about the current loop:
 
 - **Iteration 1 starts with no packages**, so every model begins from its input files alone.
-- **Models are rebuilt every iteration.** A new model instance is built from the inputs plus the
-  latest packages each time. `update_model` can instead apply packages to a model that is already
-  built, writing the fuel cost change implied by the gas price to `ng_fuel_adj` and the gas burn
-  to the gas model's owned demand cells, but the Jacobi loop does not use it.
+- **Models are rebuilt every iteration.** The worker keeps the sequencer, but a new model instance
+  is built from the inputs plus the latest packages each time. `update_model` can instead apply
+  packages to a model that is already built, writing the fuel cost change implied by the gas
+  price to `ng_fuel_adj` and the gas burn to the gas model's owned demand cells, but the Jacobi
+  loop does not use it.
 - **Each model logs to its own file.** Like a standalone run, the control process claims a fresh
   `<output_path>/<scenario_name>` folder, suffixed `_1`, `_2`, ... if it is taken, so a rerun never
-  mixes with an earlier run's logs. Each worker writes a per-model log there
+  mixes with an earlier run's logs. Each model's worker writes a per-model log there
   (`electricity.log`, ...), and the control process writes `MAIN.log` and prints the iteration
   monitor to the console.
 - **No result files are written yet.** The workers don't call `full_postprocess`, so the scenario

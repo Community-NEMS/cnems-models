@@ -12,9 +12,6 @@ epsilon = 0.001
 # iterations (models without an objective, e.g. magic, are left out)
 convergence_iterations = 2
 
-# size of the worker pool the models solve in
-worker_processes = 6
-
 # how the iteration monitor shows objective changes:  "absolute" or "percent"
 monitor_delta_mode = "absolute"
 

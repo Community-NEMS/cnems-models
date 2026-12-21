@@ -11,20 +11,18 @@ Jacobi iteration over the models selected in the run config, run in parallel
 
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass, field
-from multiprocessing import Pool
+from contextlib import ExitStack
 from pathlib import Path
-from time import perf_counter
 from typing import Any
 
 from rich.console import Console
 
 from cnems.common.common_config import CommonConfig, ModelConfig
 from cnems.common.iterative_sequencer import IterativeSequencer, RunStatus
-from cnems.common.log_setup import _scenario_log, setup_control_loop_logging
+from cnems.common.log_setup import setup_control_loop_logging
 from cnems.common.model_sequencer import IterationResult
 from cnems.common.models_modes import ModelType, resolve_models_to_run
-from cnems.common.update_package import ExchangeSpec, UpdatePackage, route_updates
+from cnems.common.update_package import UpdatePackage, route_updates
 from cnems.integrator.bookeeping_utilities import (
     accept_packages,
     final_status,
@@ -38,6 +36,7 @@ from cnems.integrator.jacobi.jacobi_config import (
     DEFAULT_JACOBI_CONFIG_PATH,
     JacobiConfig,
 )
+from cnems.integrator.model_worker import ModelWorker, jacobi_step
 from cnems.models.registry import REGISTRY, build_model_configs
 
 logger = logging.getLogger(__name__)
@@ -48,85 +47,6 @@ logger = logging.getLogger(__name__)
 DEFAULT_CIRCUIT: tuple[ModelType, ...] = tuple(
     sorted((model for model in ModelType if model is not ModelType.ALL), key=lambda m: m.name)
 )
-
-
-@dataclass
-class IterationCall:
-    """One model's worth of work for a single iteration, sent to a pool worker.
-
-    Must stay picklable -- workers are spawned, so every field crosses a process boundary.
-
-    Attributes
-    ----------
-    model_type : ModelType
-        Selects which sequencer the worker builds.
-    common_config : CommonConfig
-        Common run configuration.
-    model_config : ModelConfig
-        The model-specific config, matching ``model``.
-    kwargs : dict
-        Extra arguments forwarded to the sequencer's ``build_model`` and ``solve_model``.
-    exchange : ExchangeSpec
-        The run's exchanges and crosswalks, handed to the sequencer the worker builds.  Empty by
-        default, so the model writes nothing.
-    """
-
-    model_type: ModelType
-    common_config: CommonConfig
-    model_config: ModelConfig
-    kwargs: dict
-    exchange: ExchangeSpec = field(default_factory=ExchangeSpec.empty)
-
-
-def driver(iter_call: IterationCall) -> IterationResult:
-    """Run one model end to end in a pool worker.
-
-    Parameters
-    ----------
-    iter_call : IterationCall
-        The model to run, its configs, and any per-iteration kwargs.
-
-    Returns
-    -------
-    IterationResult
-        The model's solve status, objective value, and any packages it wants sent onward.
-
-    Raises
-    ------
-    NotImplementedError
-        If ``iter_call.model`` has no sequencer wired up here.
-    TypeError
-        If the call's config does not match its model.
-    """
-    # the scenario log is attached only for this task, so a reused worker never inherits it
-    log_file = iter_call.common_config.output_folder / f'{iter_call.model_type.value}.log'
-    with _scenario_log(log_file):
-        try:
-            if iter_call.model_type not in REGISTRY:
-                raise NotImplementedError(f'No sequencer for {iter_call.model_type.value!r}')
-            entry = REGISTRY[iter_call.model_type]
-            # IterationCall carries the config as the ModelConfig base, so confirm it is the one
-            # this model's sequencer expects -- the TypeError the docstring promises
-            if not isinstance(iter_call.model_config, entry.config_class):
-                raise TypeError(
-                    f'{iter_call.model_type} needs a {entry.config_class.__name__}, '
-                    f'got {type(iter_call.model_config).__name__}'
-                )
-            # Jacobi rebuilds each model every iteration, with the packages routed to it
-            sequencer = entry.sequencer_class(iter_call.exchange)
-            start = perf_counter()
-            sequencer.build_model(
-                iter_call.common_config, iter_call.model_config, **iter_call.kwargs
-            )
-            build_seconds = perf_counter() - start
-            result = IterativeSequencer.solve_iteration(sequencer, **iter_call.kwargs)
-            result.timings['build'] = build_seconds
-            return result
-        except Exception:
-            # log here so the failure lands in the model's own log; the pool re-raises it in the
-            # control process once the iteration's other tasks finish
-            logger.exception('%s worker raised; the run will stop', iter_call.model_type.value)
-            raise
 
 
 class JacobiIterator(IterativeSequencer[JacobiConfig]):
@@ -196,8 +116,9 @@ class JacobiIterator(IterativeSequencer[JacobiConfig]):
         ``config.epsilon`` (relative to its previous objective) for
         ``config.convergence_iterations`` consecutive iterations, or at ``config.iteration_limit``;
         see :class:`ConvergenceTracker`.  A model in a status outside ``ALLOW_TERMINATION``
-        (e.g. ``PENALTY``) keeps the run going.  The worker pool size and monitor delta mode
-        also come from :attr:`config`.
+        (e.g. ``PENALTY``) keeps the run going.  Each model runs in its own worker process for
+        the whole run (:class:`ModelWorker`), which holds its sequencer; the model is still
+        rebuilt each iteration.  The monitor delta mode also comes from :attr:`config`.
 
         Parameters
         ----------
@@ -223,10 +144,12 @@ class JacobiIterator(IterativeSequencer[JacobiConfig]):
         ------
         ValueError
             If ``circuit`` omits a selected model, or from :meth:`_process_configs`.
+        TypeError
+            If a model's config is not the class its sequencer expects.
         """
         # claim a fresh scenario output dir, as a standalone run does; the workers get the claimed
         # folder with their pickled copy of the config.  The control process logs to MAIN.log, and
-        # each worker to a per-model log beside it
+        # each model's worker to a per-model log beside it
         common_config.make_scenario_dir()
         setup_control_loop_logging(common_config.output_folder / 'MAIN.log')
         logger.info('Starting run for scenario "%s"', common_config.scenario_name)
@@ -241,9 +164,17 @@ class JacobiIterator(IterativeSequencer[JacobiConfig]):
         # the run's circuit:  the selected models, in circuit order
         run_circuit = tuple(model for model in circuit if model in configs)
         logger.info('Circuit: %s', [model.value for model in run_circuit])
+        # checked here, before any worker starts, as the configs travel as the ModelConfig base
+        # which is serializable.
+        for model in run_circuit:
+            config_class = REGISTRY[model].config_class
+            if not isinstance(configs[model], config_class):
+                raise TypeError(
+                    f'{model} needs a {config_class.__name__}, got {type(configs[model]).__name__}'
+                )
 
         # the exchanges the selected models can carry, and the crosswalks for them, built once and
-        # pickled to the workers with each call
+        # handed to each model's worker as it starts
         exchange = self._build_exchange(run_circuit)
 
         # set up iterative solve
@@ -261,20 +192,30 @@ class JacobiIterator(IterativeSequencer[JacobiConfig]):
         monitor = IterationMonitor(run_circuit, delta_mode=self.config.monitor_delta_mode)
         console = Console()
 
-        # one pool for the whole run; spawning workers per iteration re-imports the world each time
-        with Pool(processes=self.config.worker_processes) as worker_pool:
+        # one worker process per model for the whole run, each holding its model's sequencer
+        with ExitStack() as stack:
+            workers = {
+                model: stack.enter_context(
+                    ModelWorker(model, exchange, common_config.output_folder / f'{model.value}.log')
+                )
+                for model in run_circuit
+            }
             while not converged and iteration <= iteration_limit:
-                iter_calls: list[IterationCall] = []
+                # submit every model's step before gathering any, so the models solve in parallel
+                futures = {}
                 for model in run_circuit:
                     call_kwargs: dict[str, Any] = {'update_packages': routed_updates[model]}
                     if model is ModelType.MAGIC:
                         # MAGIC fabricates its outputs from the iteration number
                         call_kwargs['sequence_number'] = iteration
-                    iter_calls.append(
-                        IterationCall(model, common_config, configs[model], call_kwargs, exchange)
+                    futures[model] = workers[model].submit(
+                        jacobi_step, common_config, configs[model], call_kwargs
                     )
                 try:
-                    results: list[IterationResult] = worker_pool.map(driver, iter_calls)
+                    # gathered in circuit order, which fixes the order packages are routed in
+                    results: list[IterationResult] = [
+                        futures[model].result() for model in run_circuit
+                    ]
                 except Exception:
                     # record the failure in MAIN.log before it unwinds the run
                     logger.exception(

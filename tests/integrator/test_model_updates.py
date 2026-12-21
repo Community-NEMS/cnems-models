@@ -26,6 +26,7 @@ from cnems.common.update_package import (
     NG_ELEC_DEMAND_VALUE,
     NG_PRICE_INDEX,
     NG_PRICE_VALUE,
+    NGDemandScaler,
     NGElectricalDemandPackage,
     NGPricePackage,
 )
@@ -148,3 +149,41 @@ def test_gas_update_and_kept_solver_match_a_rebuild() -> None:
     assert sequencer._opt is solver
     assert held is not None and expected is not None
     assert held == pytest.approx(expected, rel=1e-6)
+
+
+def test_gas_demand_scaler_matches_a_rebuild() -> None:
+    """Scaled with supplied power-sector demand, in place, demand matches a rebuild's, twice over.
+
+    The scaler leaves the supplied ``electric_power`` sector alone and scales from the demand as
+    built, so the result does not depend on the order of the two packages or on repeats.
+    """
+    common, remainder = CommonConfig.from_toml(
+        Path(PROJECT_ROOT, 'tests/natural_gas/basic_ng_config.toml')
+    )
+    ng_config = NGConfig(**remainder.pop('natural_gas'))
+    sequencer = NGSequencer()
+    model = sequencer.build_model(common, ng_config)
+    cells = [(str(r), int(y)) for r in model.region_analyze for y in model.year]
+    mmbtu_per_bcf = model.qp_scalars['mmbtu_per_bcf']
+    burn = NGElectricalDemandPackage(
+        elements=pd.DataFrame(
+            {NG_ELEC_DEMAND_VALUE: [2.0 * mmbtu_per_bcf for _ in cells]},
+            index=pd.MultiIndex.from_tuples(cells, names=NG_ELEC_DEMAND_INDEX),
+        ),
+        source=ModelType.ELECTRICITY,
+    )
+    scaler = NGDemandScaler(scalar=1.25, receivers=(ModelType.NATURAL_GAS,))
+    rebuilt = NGSequencer()
+    rebuilt.build_model(common, ng_config, update_packages=[burn, scaler])
+
+    scaled = [k for k, built in model.demand_as_built.items() if k[1] != 'electric_power' and built]
+    assert scaled
+
+    for packages in ([burn, scaler], [scaler, burn], [burn, scaler]):
+        sequencer.update_model(packages)
+        for key in model.demand:
+            assert value(model.demand[key]) == pytest.approx(
+                value(rebuilt.model.demand[key]), rel=1e-12
+            )
+        for key in scaled:
+            assert value(model.demand[key]) == pytest.approx(1.25 * model.demand_as_built[key])

@@ -199,7 +199,13 @@ class ModelSequencer[ModelT: IntegratedModel, ConfigT: ModelConfig, DataT](ABC):
 
     @abstractmethod
     def update_model(self, update_packages: Sequence[UpdatePackage], **kwargs) -> ModelT:
-        """Apply inbound update packages to the built model in place, without rebuilding it."""
+        """Bring the built model up to date with the inbound update packages.
+
+        ``update_packages`` is the full current set routed to the model (each sender's latest
+        accepted packages), not the change since the last call.  The result must be the model a
+        build with those packages would give:  update in place, writing values rather than
+        increments so a repeated package changes nothing, or rebuild from the kept configs.
+        """
         ...
 
     @abstractmethod

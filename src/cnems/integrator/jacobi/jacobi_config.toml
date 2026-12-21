@@ -19,7 +19,6 @@ monitor_delta_mode = "absolute"
 # src/cnems/common/update_package/update_package.py).  A package whose sender or receiver is not run is
 # left out with a warning.
 exchanges = [
-    "ElectricityPriceScaler",
     "HSMSupplyCapacityPackage",
     "NGDemandScaler",
     "NGElectricalDemandPackage",

@@ -94,14 +94,15 @@ side by side, at the cost of results that take one iteration to reach the other 
 
 ```mermaid
 flowchart TD
-    S["Parse run config<br/>set up control-loop logging and one <code>ModelWorker</code> per model"] --> I
-    I["Iteration k<br/>submit <code>jacobi_step</code> to each worker,<br/>with the packages routed to it"] --> P
+    S["Parse run config<br/>set up control-loop logging and one <code>ModelWorker</code> per model"] --> B
+    B["Build each model once, in parallel<br/>(<code>build_step</code>, no packages)"] --> I
+    I["Iteration k<br/>submit <code>update_step</code> to each worker,<br/>with the packages routed to it"] --> P
     subgraph P ["In parallel: one worker process per model"]
         direction LR
-        E["Electricity<br/>build + <code>solve_iteration</code>"]
-        N["Natural gas<br/>build + <code>solve_iteration</code>"]
-        M["Magic<br/>build + <code>solve_iteration</code>"]
-        H["Magic HSM<br/>build + <code>solve_iteration</code>"]
+        E["Electricity<br/>update + <code>solve_iteration</code>"]
+        N["Natural gas<br/>update + <code>solve_iteration</code>"]
+        M["Magic<br/>update + <code>solve_iteration</code>"]
+        H["Magic HSM<br/>update + <code>solve_iteration</code>"]
     end
     P --> R["Collect <code>IterationResult</code>s<br/>status, objective, outbound packages"]
     R --> V["Record objectives<br/>print the monitor block"]
@@ -114,28 +115,32 @@ flowchart TD
 Each model runs in its own worker process for the whole run, a `ModelWorker`
 (`src/cnems/integrator/model_worker.py`). The worker creates the model's sequencer from the model
 registry (`REGISTRY` in `src/cnems/models/registry.py`) when it starts and holds it between
-iterations; only configs, packages and results cross between processes. Within one iteration,
-each worker runs `jacobi_step` on its sequencer:
+iterations; only configs, packages and results cross between processes. Before the first
+iteration, each worker builds its model once from its input files (`build_step`, no packages).
+Within one iteration, each worker runs `update_step` on its sequencer:
 
-1. `build_model(common_config, model_config, update_packages=...)`: load the model's inputs, then
-   apply the packages routed to it (see [Inter-model Communication](#inter-model-communication)),
-   then build.
+1. `update_model(update_packages)`: apply the packages routed to the model (see
+   [Inter-model Communication](#inter-model-communication)) to the built model.
 2. `solve_model()`: returns the model's `IterationStatus`.
 3. `get_objective_value()` and `get_outbound_updates()`: returned to the control process as an
    `IterationResult`.
 
 Steps 2 and 3 are `IterativeSequencer.solve_iteration(sequencer)`, the step every iteration
-scheme shares; a scheme that keeps its models calls it after `update_model` instead of
-rebuilding.
+scheme shares.
+
+`update_model` receives the full current set of packages for the model, each sender's latest
+accepted packages, not the change since the last call. It must leave the model as a build with
+those packages would: either update in place, writing values rather than increments so a
+resent package changes nothing, or rebuild from the configs the sequencer kept. Each sequencer
+picks; the loop treats every model alike.
 
 Things to know about the current loop:
 
 - **Iteration 1 starts with no packages**, so every model begins from its input files alone.
-- **Models are rebuilt every iteration.** The worker keeps the sequencer, but a new model instance
-  is built from the inputs plus the latest packages each time. `update_model` can instead apply
-  packages to a model that is already built, writing the fuel cost change implied by the gas
-  price to `ng_fuel_adj` and the gas burn to the gas model's owned demand cells, but the Jacobi
-  loop does not use it.
+- **Models are built once.** Each iteration updates the held model in place:  electricity writes
+  the fuel cost change implied by the gas price to `ng_fuel_adj`, the gas model writes the gas
+  burn to its owned demand cells, and MAGIC advances its sequence number. Each sequencer keeps
+  its solver between solves.
 - **Each model logs to its own file.** Like a standalone run, the control process claims a fresh
   `<output_path>/<scenario_name>` folder, suffixed `_1`, `_2`, ... if it is taken, so a rerun never
   mixes with an earlier run's logs. Each model's worker writes a per-model log there
@@ -272,8 +277,11 @@ The packages exchanged today:
 | NG Prices        | `NGPricePackage`            | NG → Electricity  | Scales the supply price of gas-linked techs with the regional gas price             |
 | HSM Capacity     | `HSMSupplyCapacityPackage`  | Magic HSM → NG    | Sets Q0 by gas region and year; the supply curve is rebuilt                         |
 | Hub Price        | `NGHubPricePackage`         | NG → Magic HSM    | Sets the hub price that Magic HSM's capacity follows                                |
-| Elec Price Scaler | `ElectricityPriceScaler`   | Magic → Electricity | Mock: scales supply prices of named techs                                        |
-| NG Demand Scaler | `NGDemandScaler`            | Magic → NG        | Mock: scales all gas demand                                                        |
+| NG Demand Scaler | `NGDemandScaler`            | Magic → NG        | Mock: scales the gas demand of every sector no other model supplies                |
+
+`ElectricityPriceScaler` (Magic → Electricity, a mock that scales the supply prices of named
+techs) is not in the standard exchanges: it scales `generation_cost`, which is fixed once the
+model is built, so only a build can apply it.
 
 ### Watching the Exchange
 

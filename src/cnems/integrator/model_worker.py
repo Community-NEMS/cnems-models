@@ -19,7 +19,7 @@ process boundary, so both must be picklable; the sequencer and its model never c
 """
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ProcessPoolExecutor
 from multiprocessing import get_context
 from pathlib import Path
@@ -31,7 +31,7 @@ from cnems.common.iterative_sequencer import IterativeSequencer
 from cnems.common.log_setup import _scenario_log
 from cnems.common.model_sequencer import IterationResult, ModelSequencer
 from cnems.common.models_modes import ModelType
-from cnems.common.update_package import ExchangeSpec
+from cnems.common.update_package import ExchangeSpec, UpdatePackage
 from cnems.models.registry import REGISTRY
 
 logger = logging.getLogger(__name__)
@@ -88,13 +88,14 @@ def _call(fn: Callable[..., Any], *args: Any) -> Any:
             raise
 
 
-def jacobi_step(
+def build_step(
     sequencer: ModelSequencer[Any, Any, Any],
     common_config: CommonConfig,
     model_config: ModelConfig,
-    kwargs: dict[str, Any],
-) -> IterationResult:
-    """One Jacobi iteration for the held sequencer:  build the model, then solve it.
+) -> float:
+    """Build the held sequencer's model, with no update packages.
+
+    Built without packages, so every package arrives through ``update_model``.
 
     Parameters
     ----------
@@ -104,19 +105,39 @@ def jacobi_step(
         Common run configuration.
     model_config : ModelConfig
         The model's config.
-    kwargs : dict
-        Forwarded to ``build_model`` and ``solve_iteration``, e.g. ``update_packages``.
+
+    Returns
+    -------
+    float
+        The build's wall time, seconds.
+    """
+    start = perf_counter()
+    sequencer.build_model(common_config, model_config)
+    return perf_counter() - start
+
+
+def update_step(
+    sequencer: ModelSequencer[Any, Any, Any], update_packages: Sequence[UpdatePackage]
+) -> IterationResult:
+    """One iteration for the held model:  apply the packages routed to it, then solve it.
+
+    Parameters
+    ----------
+    sequencer : ModelSequencer
+        The worker's sequencer, its model already built by :func:`build_step`.
+    update_packages : Sequence[UpdatePackage]
+        Every package currently routed to the model, passed to ``update_model``.
 
     Returns
     -------
     IterationResult
-        The solve's result, with a ``build`` timing added.
+        The solve's result, with an ``update`` timing added.
     """
     start = perf_counter()
-    sequencer.build_model(common_config, model_config, **kwargs)
-    build_seconds = perf_counter() - start
-    result = IterativeSequencer.solve_iteration(sequencer, **kwargs)
-    result.timings['build'] = build_seconds
+    sequencer.update_model(update_packages)
+    update_seconds = perf_counter() - start
+    result = IterativeSequencer.solve_iteration(sequencer)
+    result.timings['update'] = update_seconds
     return result
 
 

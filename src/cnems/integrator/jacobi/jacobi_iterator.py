@@ -36,7 +36,7 @@ from cnems.integrator.jacobi.jacobi_config import (
     DEFAULT_JACOBI_CONFIG_PATH,
     JacobiConfig,
 )
-from cnems.integrator.model_worker import ModelWorker, jacobi_step
+from cnems.integrator.model_worker import ModelWorker, build_step, update_step
 from cnems.models.registry import REGISTRY, build_model_configs
 
 logger = logging.getLogger(__name__)
@@ -117,8 +117,9 @@ class JacobiIterator(IterativeSequencer[JacobiConfig]):
         ``config.convergence_iterations`` consecutive iterations, or at ``config.iteration_limit``;
         see :class:`ConvergenceTracker`.  A model in a status outside ``ALLOW_TERMINATION``
         (e.g. ``PENALTY``) keeps the run going.  Each model runs in its own worker process for
-        the whole run (:class:`ModelWorker`), which holds its sequencer; the model is still
-        rebuilt each iteration.  The monitor delta mode also comes from :attr:`config`.
+        the whole run (:class:`ModelWorker`), which holds its sequencer:  the model is built once,
+        then each iteration applies the packages routed to it with ``update_model`` and
+        re-solves.  The monitor delta mode also comes from :attr:`config`.
 
         Parameters
         ----------
@@ -200,17 +201,22 @@ class JacobiIterator(IterativeSequencer[JacobiConfig]):
                 )
                 for model in run_circuit
             }
+            # each model is built once, all in parallel; every iteration after updates it in place
+            build_futures = {
+                model: workers[model].submit(build_step, common_config, configs[model])
+                for model in run_circuit
+            }
+            try:
+                build_seconds = {model: build_futures[model].result() for model in run_circuit}
+            except Exception:
+                logger.exception('A model worker raised during the build; stopping the run')
+                raise
             while not converged and iteration <= iteration_limit:
                 # submit every model's step before gathering any, so the models solve in parallel
-                futures = {}
-                for model in run_circuit:
-                    call_kwargs: dict[str, Any] = {'update_packages': routed_updates[model]}
-                    if model is ModelType.MAGIC:
-                        # MAGIC fabricates its outputs from the iteration number
-                        call_kwargs['sequence_number'] = iteration
-                    futures[model] = workers[model].submit(
-                        jacobi_step, common_config, configs[model], call_kwargs
-                    )
+                futures = {
+                    model: workers[model].submit(update_step, routed_updates[model])
+                    for model in run_circuit
+                }
                 try:
                     # gathered in circuit order, which fixes the order packages are routed in
                     results: list[IterationResult] = [
@@ -222,6 +228,9 @@ class JacobiIterator(IterativeSequencer[JacobiConfig]):
                         'Iteration %d: a model worker raised; stopping the run', iteration
                     )
                     raise
+                if iteration == 1:
+                    for result in results:
+                        result.timings['build'] = build_seconds[result.model_type]
                 all_results[iteration] = results
                 # log status of the model's solves, and show this iteration's objective deltas
                 # and package traffic

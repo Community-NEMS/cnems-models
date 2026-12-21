@@ -22,13 +22,18 @@ from cnems.common.model_sequencer import IterationStatus
 from cnems.common.models_modes import ModelType
 from cnems.common.update_package import ExchangeSpec
 from cnems.definitions import PROJECT_ROOT
-from cnems.integrator.model_worker import ModelWorker, jacobi_step
+from cnems.integrator.model_worker import ModelWorker, build_step, update_step
 from cnems.models.magic.magic_model import MagicConfig
 
 
 def probe(sequencer: Any) -> tuple[int, int]:
     """The worker's pid and the held sequencer's identity."""
     return os.getpid(), id(sequencer)
+
+
+def model_probe(sequencer: Any) -> tuple[int, int]:
+    """The held model's identity and its sequence number."""
+    return id(sequencer.model), sequencer.model.sequence_number
 
 
 def explode(sequencer: Any) -> None:
@@ -50,25 +55,28 @@ def common_config() -> CommonConfig:
     return config
 
 
-def test_worker_holds_its_sequencer_across_steps(
+def test_worker_holds_its_model_across_updates(
     worker: ModelWorker, common_config: CommonConfig
 ) -> None:
-    """Steps run in one other process, on one sequencer that the worker keeps between calls.
+    """One build, then updates on the same model, in one other process holding one sequencer.
 
     The objective of this test is to show the state the Jacobi loop relies on:  the same worker
-    process and the same sequencer object before and after two Jacobi steps, neither in the
-    test's own process.
+    process, sequencer and model object across a build and two update steps, none in the test's
+    own process, with each update advancing the magic model's sequence number.
     """
     before = worker.submit(probe).result()
-    for sequence_number in (1, 2):
-        kwargs = {'update_packages': [], 'sequence_number': sequence_number}
-        result = worker.submit(jacobi_step, common_config, MagicConfig(), kwargs).result()
+    assert worker.submit(build_step, common_config, MagicConfig()).result() > 0
+    built_model, sequence_number = worker.submit(model_probe).result()
+    assert sequence_number == 0
+
+    for _ in range(2):
+        result = worker.submit(update_step, []).result()
         assert result.model_type is ModelType.MAGIC
         assert result.status is not IterationStatus.ERROR
-        assert 'build' in result.timings
-    after = worker.submit(probe).result()
+        assert 'update' in result.timings
 
-    assert before == after
+    assert worker.submit(model_probe).result() == (built_model, 2)
+    assert worker.submit(probe).result() == before
     assert before[0] != os.getpid()
 
 

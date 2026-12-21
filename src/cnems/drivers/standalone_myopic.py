@@ -25,16 +25,16 @@ from cnems.common.models_modes import ModelType, resolve_models_to_run
 from cnems.common.myopics.myopic_index import MyopicIndex, MyopicIndexer
 from cnems.common.myopics.myopic_sequencer import MyopicModelSequencer
 from cnems.common.myopics.myopic_status import MyopicStatus, MyopicStatusViewer, StatusInject
-from cnems.executors.run_log import start_run_log
+from cnems.drivers.run_log import start_run_log
 from cnems.models.registry import REGISTRY, build_model_config
 
 logger = logging.getLogger(__name__)
 
 
-class StandaloneMyopicExecutor:
+class StandaloneMyopicDriver:
     """Runs each selected model on its own, myopically.
 
-    The executor owns the loop:  it walks a queue of :class:`MyopicIndex` windows, reverts a
+    The driver owns the loop:  it walks a queue of :class:`MyopicIndex` windows, reverts a
     window the model's sequencer rejects (pushing the widened window to the front of the queue),
     and drives the sequencer's myopic hooks.  The sequencer decides what a status means
     (:meth:`MyopicModelSequencer.needs_reversion`) and what carries between windows.

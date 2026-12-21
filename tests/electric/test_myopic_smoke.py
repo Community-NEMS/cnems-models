@@ -22,7 +22,7 @@ from cnems.common.models_modes import ModelType
 from cnems.common.myopics.myopic_index import MyopicIndexer
 from cnems.common.myopics.myopic_status import MyopicStatusViewer
 from cnems.definitions import PROJECT_ROOT
-from cnems.executors.standalone_myopic import StandaloneMyopicExecutor
+from cnems.drivers.standalone_myopic import StandaloneMyopicDriver
 from cnems.models.electricity.elec_config import ElecConfig
 from cnems.models.electricity.sequencer import ElectricitySequencer
 
@@ -70,7 +70,7 @@ def test_myopic_smoke(view: int, step: int, tmp_path: Path) -> None:
     out = io.StringIO()
     viewer = MyopicStatusViewer(SUMMARY_YEARS, stream=out)
 
-    solved = StandaloneMyopicExecutor.run_model(
+    solved = StandaloneMyopicDriver.run_model(
         sequencer, ModelType.ELECTRICITY, common_config, elec_config, viewer=viewer
     )
 
@@ -88,7 +88,7 @@ def test_myopic_capacity_carry(tmp_path: Path) -> None:
     """The last window's ``available_capacity`` is raised by the earlier windows' net builds."""
     common_config, elec_config = myopic_configs(view=2, step=1, db_path=tmp_path / 'cnems.sqlite')
     sequencer = ElectricitySequencer()
-    solved = StandaloneMyopicExecutor.run_model(
+    solved = StandaloneMyopicDriver.run_model(
         sequencer, ModelType.ELECTRICITY, common_config, elec_config
     )
 

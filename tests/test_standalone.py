@@ -6,7 +6,7 @@ Written with:  Claude Opus 5.5 (Anthropic)
 Contact:  jeff@westernspark.us
 Created on:  9/29/26
 
-Tests for the standalone executor (``cnems.executors.standalone``) and the sequencer's ``run``.
+Tests for the standalone driver (``cnems.drivers.standalone``) and the sequencer's ``run``.
 """
 
 from dataclasses import replace
@@ -18,7 +18,7 @@ import pytest
 from cnems.common.common_config import CommonConfig
 from cnems.common.model_sequencer import IterationStatus
 from cnems.common.models_modes import ModelType
-from cnems.executors import standalone
+from cnems.drivers import standalone
 from cnems.models.magic.magic_model import MagicSequencer
 from cnems.models.registry import REGISTRY
 

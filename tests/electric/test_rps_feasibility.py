@@ -7,7 +7,7 @@ Contact:  jeff@westernspark.us
 Created on:  11/5/26
 
 Tests of the RPS feasibility report (``rps_feasibility.py``) on the mini model, and of its
-executor (``cnems.executors.rps_feasibility``, ``RunMode.RPS_FEASIBILITY``).
+driver (``cnems.drivers.rps_feasibility``, ``RunMode.RPS_FEASIBILITY``).
 """
 
 from pathlib import Path
@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 from cnems.common.models_modes import ModelType
-from cnems.executors.rps_feasibility import write_rps_feasibility_report
+from cnems.drivers.rps_feasibility import write_rps_feasibility_report
 from cnems.models.electricity.rps_feasibility import (
     DISJOINT_SHARES_OVER_1,
     EXCEEDS_OWN_LOAD,
@@ -328,7 +328,7 @@ def test_clean_report(
     assert sum(report.coverage.values()) == 0
 
 
-# ---------------------------------------------------------------- executor
+# ---------------------------------------------------------------- driver
 
 
 @pytest.mark.parametrize(

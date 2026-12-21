@@ -7,7 +7,7 @@ Contact:  jeff@westernspark.us
 Created on:  12/9/26
 
 The per-model hooks a sequencer implements to support myopic execution.  The myopic loop itself
-(walking the indexes, reverting on failure) belongs to an executor, which drives these hooks.
+(walking the indexes, reverting on failure) belongs to a driver, which drives these hooks.
 
 """
 
@@ -30,7 +30,7 @@ class MyopicModelSequencer[ModelT: IntegratedModel, ConfigT: ModelConfig, DataT]
 ):
     """A :class:`ModelSequencer` that can also be solved window by window (myopically).
 
-    The executor owns the :class:`MyopicIndex` sequence and passes each window in; the
+    The driver owns the :class:`MyopicIndex` sequence and passes each window in; the
     sequencer owns its :class:`MyopicLedger`, the record of decisions that carry from one window
     to the next (the flowchart's Dynamic Data), stored in the results database.
 

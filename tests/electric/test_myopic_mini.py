@@ -21,7 +21,7 @@ from cnems.common.model_sequencer import IterationStatus
 from cnems.common.models_modes import ModelType, RunMode
 from cnems.common.myopics.myopic_config import MyopicConfig
 from cnems.common.myopics.myopic_index import MyopicIndex
-from cnems.executors.standalone_myopic import StandaloneMyopicExecutor
+from cnems.drivers.standalone_myopic import StandaloneMyopicDriver
 from cnems.models.electricity.sequencer import LEDGER_VARIABLES, ElectricitySequencer
 from tests.electric.mini_model import MiniModelData, mini_configs, patch_loaders
 
@@ -69,7 +69,7 @@ def test_myopic_without_expansion_matches_perfect_foresight(
         }
     )
     myopic = ObjectiveRecorder()
-    StandaloneMyopicExecutor.run_model(myopic, ModelType.ELECTRICITY, myopic_config, elec_config)
+    StandaloneMyopicDriver.run_model(myopic, ModelType.ELECTRICITY, myopic_config, elec_config)
 
     assert len(myopic.objectives) == len(mini_data.years)
     assert sum(myopic.objectives) == pytest.approx(perfect_objective, rel=1e-9)

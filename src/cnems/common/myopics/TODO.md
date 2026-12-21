@@ -1,4 +1,4 @@
-# Myopic TODO (prioritized, as of 12/14/26)
+# Myopic TODO (prioritized, as of 12/21/26)
 
 Deferred items and `TODO` comments from the first myopic build-out (commits `97b98f6`, `f55b679`).
 
@@ -26,9 +26,10 @@ Deferred items and `TODO` comments from the first myopic build-out (commits `97b
    earlier windows' builds (`ElectricitySequencer.prior_learning_builds`, summed by
    `MyopicLedger.sum_before`; `ParamData.rebase_learning`), so linear and nonlinear learning
    price builds as perfect foresight would on the same history.
-7. **What the ledger carries.** Only capacity builds and retirements are carried today (as
-   capacity, and as learning experience).  Check for other year-over-year state (policy
-   carry-over, others) and add it.
+7. ~~**What the ledger carries.**~~ Done for now:  capacity builds and retirements are the only
+   year-to-year links in the formulation, and both are carried (as capacity, and as learning
+   experience).  Storage, ramping, reserves, trade and seasonal hydro are within-year, no build
+   limit is cumulative, and RPS has no banking.  Revisit if the formulation gains such a link.
 8. **Status viewer polish.**
    - Remove the throw-away `__main__` demo (TODO in `myopic_status.py`).
    - Add overwriting rows, colour and width control.
@@ -39,7 +40,7 @@ Deferred items and `TODO` comments from the first myopic build-out (commits `97b
 
 ## Low / future
 
-9. **Multi-model myopic executor** in `cnems.integrator`, and myopic hooks for the other models.
+9. **Multi-model myopic driver** in `cnems.integrator`, and myopic hooks for the other models.
    Includes cross-model reversion: should one model's failed solve revert another, or keep it in
    stasis until the failed model catches up?
 10. **Update packages in myopic runs.** `load_window` and `build_from_data` don't apply inbound

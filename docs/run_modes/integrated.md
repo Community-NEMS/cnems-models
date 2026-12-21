@@ -228,7 +228,7 @@ Magic HSM has no objective, so a run of the pair stops on C-NGMM's. Before any b
 
 Integrated runs are perfect-foresight only for now: each model solves all of its summary years at
 once. A multi-model myopic run, with the models stepping through the horizon window by window and
-exchanging packages within each window, is future work. It will need an executor in
+exchanging packages within each window, is future work. It will need a driver in
 `cnems.integrator` and a rule for cross-model reversion: whether one model's failed window should
 revert the others, or hold them until it catches up. Today a single model can run myopically on
 its own; see [Myopic Runs](myopic.md).

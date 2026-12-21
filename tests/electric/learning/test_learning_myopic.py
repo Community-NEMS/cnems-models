@@ -18,7 +18,7 @@ from pyomo.environ import value
 
 from cnems.common.models_modes import ModelType, RunMode
 from cnems.common.myopics.myopic_config import MyopicConfig
-from cnems.executors.standalone_myopic import StandaloneMyopicExecutor
+from cnems.drivers.standalone_myopic import StandaloneMyopicDriver
 from cnems.models.electricity.learning import learning_cost, learning_multiplier
 from cnems.models.electricity.param_data import ParamData
 from cnems.models.electricity.sequencer import ElectricitySequencer
@@ -107,7 +107,7 @@ def test_myopic_window_learns_from_earlier_builds(
         }
     )
     sequencer = ElectricitySequencer()
-    solved = StandaloneMyopicExecutor.run_model(
+    solved = StandaloneMyopicDriver.run_model(
         sequencer, ModelType.ELECTRICITY, common_config, elec_config
     )
 

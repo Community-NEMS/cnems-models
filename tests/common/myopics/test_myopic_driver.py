@@ -6,7 +6,7 @@ Written with:  Claude Opus 5.5 (Anthropic)
 Contact:  jeff@westernspark.us
 Created on:  12/18/26
 
-Tests for the standalone myopic loop (StandaloneMyopicExecutor.run_model) driving a stub
+Tests for the standalone myopic loop (StandaloneMyopicDriver.run_model) driving a stub
 sequencer whose solve statuses are scripted, so reversion and the ledger rewind can be exercised
 without a solver.
 
@@ -23,7 +23,7 @@ from cnems.common.model_sequencer import IterationStatus
 from cnems.common.models_modes import ModelType
 from cnems.common.myopics.myopic_index import MyopicIndex
 from cnems.common.myopics.myopic_sequencer import MyopicModelSequencer
-from cnems.executors.standalone_myopic import StandaloneMyopicExecutor
+from cnems.drivers.standalone_myopic import StandaloneMyopicDriver
 
 YEARS = [2030, 2031, 2032, 2033]
 ERROR, PENALTY, BEST = IterationStatus.ERROR, IterationStatus.PENALTY, IterationStatus.BEST
@@ -125,7 +125,7 @@ def myopic_config(
 
 def run(sequencer: StubSequencer, common_config: CommonConfig) -> list[tuple[int, ...]]:
     """Run the stub myopically; return each solved window's years, in order."""
-    solved = StandaloneMyopicExecutor.run_model(
+    solved = StandaloneMyopicDriver.run_model(
         sequencer, ModelType.ELECTRICITY, common_config, model_config=None
     )
     return [mi.included_analysis_years for mi in solved]

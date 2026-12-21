@@ -122,7 +122,7 @@ own foresight. The last window commits all its years.
 
 ## How a Run Proceeds
 
-`StandaloneMyopicExecutor` (`src/cnems/executors/standalone_myopic.py`) runs each model in turn.
+`StandaloneMyopicDriver` (`src/cnems/drivers/standalone_myopic.py`) runs each model in turn.
 It queues the model's windows and works through the queue:
 
 ```mermaid
@@ -198,7 +198,7 @@ share one basis, and a build late in a window is not costed as if the run ended 
 
 ## The Status Viewer
 
-As each step of a window starts, the executor prints a row to the console. There is one row per
+As each step of a window starts, the driver prints a row to the console. There is one row per
 step and one column per analysis year, and rows scroll rather than overwrite. Below is a run with
 `view = 3`, `step = 1` in which the window based at 2040 fails once and is reverted:
 

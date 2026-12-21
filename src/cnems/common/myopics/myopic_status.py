@@ -174,7 +174,7 @@ class MyopicStatusViewer:
 
 
 if __name__ == '__main__':
-    # TODO:  throw-away demo; remove once the viewer settles.  Replays the executor's loop (rewind
+    # TODO:  throw-away demo; remove once the viewer settles.  Replays the driver's loop (rewind
     #        rule, carry, reversion) on a simulated ledger, failing the windows whose base years
     #        are in FAIL_ONCE on their first try.
     from collections import deque

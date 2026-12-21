@@ -12,9 +12,9 @@ from cnems.common.database.create_db import CORE_SCHEMA, create_db
 from cnems.common.models_modes import RunMode
 from cnems.common.utilities import get_args
 from cnems.definitions import PROJECT_ROOT
-from cnems.executors.rps_feasibility import run_rps_feasibility
-from cnems.executors.standalone import run_standalone
-from cnems.executors.standalone_myopic import StandaloneMyopicExecutor
+from cnems.drivers.rps_feasibility import run_rps_feasibility
+from cnems.drivers.standalone import run_standalone
+from cnems.drivers.standalone_myopic import StandaloneMyopicDriver
 from cnems.integrator.gauss_seidel.gs_iterator import GaussSeidelIterator
 from cnems.integrator.iteration_plot import plot_objectives
 from cnems.integrator.iterative_sequencer import RunStatus
@@ -63,7 +63,7 @@ def main(config_path: Path, debug: bool = False) -> None:
         case RunMode.STANDALONE:
             run_standalone(common_config, remainder, debug=debug)
         case RunMode.STANDALONE_MYOPIC:
-            StandaloneMyopicExecutor().run(common_config, remainder, debug=debug)
+            StandaloneMyopicDriver().run(common_config, remainder, debug=debug)
         case RunMode.RPS_FEASIBILITY:
             run_rps_feasibility(common_config, remainder, debug=debug)
         case RunMode.INTEGRATED_JACOBI:

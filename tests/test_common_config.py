@@ -191,6 +191,24 @@ def test_summary_years_rejected(config_kwargs, summary_years, match):
         CommonConfig(**(config_kwargs | overrides))
 
 
+@pytest.mark.parametrize(
+    'overrides,match',
+    [
+        ({'summary_years': [2025, 2026]}, r'requires a \[common.myopic\] table'),
+        ({'summary_years': [2025], 'myopic': {'view': 1, 'step': 1}}, 'at least two'),
+    ],
+    ids=['no_myopic_table', 'one_summary_year'],
+)
+def test_myopic_settings_rejected(config_kwargs, overrides, match):
+    """A myopic run needs its settings table and more than one summary year.
+
+    The objective of this test is to show that a ``standalone myopic`` config is refused up front
+    when it has no ``[common.myopic]`` table, or has a single summary year to step through.
+    """
+    with pytest.raises(ValidationError, match=match):
+        CommonConfig(**(config_kwargs | {'mode': 'standalone myopic'} | overrides))
+
+
 # —————————————————————————————————————————————————————————————————— Accounting
 
 CUSTOM_ACCOUNTING = {

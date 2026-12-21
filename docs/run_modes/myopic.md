@@ -29,8 +29,7 @@ Running several models myopically together is
     The myopic run mode is the first to save its results to the results database
     (`database_path`); the other run modes will follow. A myopic run writes every core output
     variable, each year from the last window that solved it, and one `objective_results` row
-    holding the run's worst window status. That row's objective is always empty: a myopic run has
-    no whole-run objective, since overlapping windows solve some years twice. Each window's
+    holding the run's worst window status. That row's objective is empty. Each window's
     status, objective and solve time are logged in `run.log` in the scenario folder. A myopic run
     doesn't export result CSVs, so the results viewer can't show it yet.
 
@@ -197,12 +196,6 @@ Every window discounts its costs to the run's `discount_base_year` (the first ca
 represented) and counts loan payments on its builds through the run's `horizon_end_year` (the last
 summary year). The window's own first and last years don't change either. So window objectives
 share one basis, and a build late in a window is not costed as if the run ended with the window.
-
-!!! note "Window objectives don't add up to a run cost"
-
-    A window's objective leaves out the loan payments on builds committed by earlier windows,
-    which are sunk by then. Overlapping windows count their shared years more than once. Compare
-    window objectives with each other, not their sum with a standalone run's objective.
 
 ## The Status Viewer
 

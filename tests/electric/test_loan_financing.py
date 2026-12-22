@@ -11,9 +11,10 @@ each build its discounted loan cost (DLC), not its overnight cost.
 
 The mini model (``tests/electric/mini_model.py``) runs 2030 and 2031 with Solar buildable in both
 regions at $1000/MW.  The build variables are fixed at known values on the unsolved model and the
-expansion cost is compared to the loan payments summed and discounted one at a time.  The number
+expansion cost is compared to the payments, re-amortized over the tech life, summed and
+discounted one at a time.  The number
 of payments counted is given per case rather than derived, so the minimum-payment, horizon, and
-loan-life limits are each checked against a hand count.  With year aggregation, a build in a
+tech-life limits are each checked against a hand count.  With year aggregation, a build in a
 representative year is financed from the first year of the block it stands for.
 """
 
@@ -86,11 +87,12 @@ def _build(
     return ElectricitySequencer().build_model(common_config, elec_config)
 
 
+# This function is provided to develop the "expected" cost using standard discounting formulae
 def _hand_dlc(
     accounting: AccountingConfig, overnight: float, vintage: int, payments: int, p_0: int
 ) -> float:
     """
-    Loan payments on ``overnight`` from ``vintage``, discounted one at a time.
+    Loan on ``overnight``, re-amortized over the tech life and discounted one payment at a time.
 
     Payments are level, made at the end of each year, and discounted to the start of ``p_0``.
 
@@ -113,7 +115,11 @@ def _hand_dlc(
         Sum of the discounted payments.
     """
     r, n, d = accounting.loan_rate, accounting.default_loan_life, accounting.discount_rate
-    payment = overnight * r / (1 - (1 + r) ** -n)
+    loan_payment = overnight * r / (1 - (1 + r) ** -n)
+    # the whole loan's value at the vintage, spread over the tech life at the discount rate
+    loan_value = sum(loan_payment * (1 + d) ** -k for k in range(1, n + 1))
+    life = min(accounting.default_tech_life, accounting.lifetime_amortization_cap)
+    payment = loan_value / sum((1 + d) ** -k for k in range(1, life + 1))
     first = vintage - p_0 + 1
     return sum(payment * (1 + d) ** -(first + k) for k in range(payments))
 
@@ -133,13 +139,33 @@ def _hand_dlc(
             {2030: 2, 2031: 1},
             id='horizon',
         ),
-        # a 3-year loan has only 3 payments, whatever the minimum
+        # a 3-year tech life has only 3 payments, whatever the minimum
+        pytest.param(
+            DEFAULT_ACCOUNTING_CONFIG.model_copy(
+                update={'default_tech_life': 3, 'min_loan_payments': 5}
+            ),
+            {2030: 3, 2031: 3},
+            id='tech_life',
+        ),
+        # the cap shortens an 80-year tech life to 3 years
+        pytest.param(
+            DEFAULT_ACCOUNTING_CONFIG.model_copy(
+                update={
+                    'default_tech_life': 80,
+                    'lifetime_amortization_cap': 3,
+                    'min_loan_payments': 5,
+                }
+            ),
+            {2030: 3, 2031: 3},
+            id='amortization_cap',
+        ),
+        # a loan shorter than the tech life does not limit the payments counted
         pytest.param(
             DEFAULT_ACCOUNTING_CONFIG.model_copy(
                 update={'default_loan_life': 3, 'min_loan_payments': 5}
             ),
-            {2030: 3, 2031: 3},
-            id='loan_life',
+            {2030: 5, 2031: 5},
+            id='short_loan',
         ),
     ],
 )

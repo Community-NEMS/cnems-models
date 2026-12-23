@@ -39,8 +39,12 @@ discount_rate = 0.03
   the first summary year.
 - **End-of-year costs.** Each year's cost falls at the end of that year, so a cost in the base year
   itself is discounted by one year.
-- **Horizon.** The last model year is inside the horizon. A build in that year has one payment
-  year in it.
+- **Horizon.** The last model year is inside the horizon. Without aggregated years, a build in that
+  year has one payment year inside the horizon. With [aggregated years](#aggregated-years), it has
+  one for each calendar year in the final block: five if the last model year stands for 2026-2030.
+  At least `min_loan_payments` payments are counted, even if some then fall past the horizon, but
+  never more than the amortization period (the technology life, up to `lifetime_amortization_cap`),
+  which takes precedence.
 
 ## Recurring Costs
 

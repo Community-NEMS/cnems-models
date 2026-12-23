@@ -16,7 +16,7 @@ Without the table, the defaults below apply. If the table is given, every field 
 currency_base_year = 2025
 default_loan_life = 30
 default_tech_life = 30
-lifetime_amortization_cap = 50
+lifetime_amortization_cap = 30
 loan_rate = 0.05
 min_loan_payments = 1
 discount_rate = 0.03
@@ -27,7 +27,7 @@ discount_rate = 0.03
 | `currency_base_year`        | 2025    | Dollar year of the costs; reserved for later use and not used for discounting    |
 | `default_loan_life`         | 30      | Loan term in years, for every technology                                        |
 | `default_tech_life`         | 30      | Technology life in years, for every technology                                  |
-| `lifetime_amortization_cap` | 50      | Most years a build's cost is amortized over, however long the technology lives   |
+| `lifetime_amortization_cap` | 30      | Most years a build's cost is amortized over, however long the technology lives   |
 | `loan_rate`                 | 0.05    | Real interest rate on the loans that finance builds                             |
 | `min_loan_payments`         | 1       | Fewest re-amortized payments counted when the horizon ends sooner               |
 | `discount_rate`             | 0.03    | Real discount rate                                                              |
@@ -65,44 +65,44 @@ A technology with an 80-year life is built three years before the horizon ends:
   Overnight cost ......... $1,000,000
   Loan rate / term ....... 5% / 20 yr
   Discount rate .......... 3%
-  Technology life / cap .. 80 yr / 50 yr
+  Technology life / cap .. 80 yr / 30 yr
 
 
   STEP 1   Finance the build: level payments over the loan term, at the loan rate
 
            2042                2061
             |-------------------|
-            $$$$$$$$$$$$$$$$$$$$                                  20 x $80,243
+            $$$$$$$$$$$$$$$$$$$$              20 x $80,243
 
 
   STEP 2   Value the whole loan at the start of the build year, at the discount rate
 
            2042
             |
-            #                                                      1 x $1,193,807
+            #                                  1 x $1,193,807
             ^ above $1M because the loan rate exceeds the discount rate
 
 
-  STEP 3   Re-amortize that value at the discount rate over min(life, cap) = 50 yr
+  STEP 3   Re-amortize that value at the discount rate over min(life, cap) = 30 yr
 
-           2042                                              2091
-            |------------------------------------------------|
-            $$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$    50 x $46,398
+           2042                          2071
+            |----------------------------|
+            $$$$$$$$$$$$$$$$$$$$$$$$$$$$$$    30 x $60,907
 
 
   STEP 4   Count the payments inside the horizon and drop the rest
 
            2042 2044
             |-|
-            $$$|xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx   3 counted, 47 dropped
-               ^ horizon ends                                     worth $131,242 at 2042
+            $$$|xxxxxxxxxxxxxxxxxxxxxxxxxxx   3 counted, 27 dropped
+               ^ horizon ends                 worth $172,283 at 2042
 
 
   STEP 5   Discount from the start of the build year to the start of the base year
 
            2025             2042
             |<---------------|
-            #   x 1/1.03^17 = 0.6050                              $79,403 in the objective
+            #   x 1/1.03^17 = 0.6050          $104,234 in the objective
 
 
   One character = one year     $ payment     x dropped payment     # lump-sum value
@@ -129,11 +129,12 @@ limits that effect. For the build above:
 | Amortized over        | Annual payment | In the objective |
 |:----------------------|:---------------|:-----------------|
 | 20 yr (the loan term) | $80,243        | $137,324         |
-| 50 yr (the cap)       | $46,398        | $79,403          |
+| 30 yr (the cap)       | $60,907        | $104,234         |
 | 80 yr (no cap)        | $39,529        | $67,648          |
 
 The cap has no effect with the default settings, because the only technology life is
-`default_tech_life` (30 years). It is there for when technologies have their own lives. The cost of
+`default_tech_life`, which is also 30 years. It is there for when technologies have their own lives.
+Raising `default_tech_life` above the cap changes nothing unless the cap is raised too. The cost of
 a technology that outlives the cap is recovered in the capped period, and its remaining
 years carry no capital charge.
 

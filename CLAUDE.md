@@ -36,7 +36,9 @@ terms) live on `CommonConfig.accounting`, an `AccountingConfig`
 (`src/cnems/common/accounting/accounting_config.py`) read from an optional `[common.accounting]`
 table and defaulting to `DEFAULT_ACCOUNTING_CONFIG`. Costs are discounted to the start of the first
 calendar year represented (`CommonConfig.discount_base_year`: `aggregate_start_year` when years are
-aggregated, else the first summary year), not to `currency_base_year`, which is reserved for later use. See `run_configs/*.toml` and `tests/electric/basic_elec_config.toml` for
+aggregated, else the first summary year), not to `currency_base_year`, which is reserved for later use.
+The method (discounting, and re-amortizing a build's loan over its tech life) is documented in
+`docs/accounting.md`; keep it in step with `common/accounting`. See `run_configs/*.toml` and `tests/electric/basic_elec_config.toml` for
 working examples.
 
 ## Commands

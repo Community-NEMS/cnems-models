@@ -126,10 +126,12 @@ def _build_field_input(section: str, name: str, annotation: Any, current: Any) -
         return dbc.Input(id=field_id, type='number', value=current, debounce=True)
 
     if base is Path:
+        # database_path resolves under output_path, so a PROJECT_ROOT-relative form would move it
+        shown = str if name == 'database_path' else _display_path
         return dbc.Input(
             id=field_id,
             type='text',
-            value=_display_path(current) if current is not None else '',
+            value=shown(current) if current is not None else '',
             debounce=True,
         )
 

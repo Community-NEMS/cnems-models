@@ -8,7 +8,8 @@ solve / postprocess) so the electricity model can be driven either standalone (`
 an integrated run.
 """
 
-from collections.abc import Sequence
+from collections import defaultdict
+from collections.abc import Collection, Mapping, Sequence
 from logging import getLogger
 
 import pyomo.environ as pyo
@@ -16,11 +17,11 @@ from pyomo.opt import check_optimal_termination
 from pyomo.util.infeasible import log_infeasible_constraints
 
 from cnems.common.common_config import CommonConfig
-from cnems.common.model_sequencer import (
-    IterationStatus,
-    ModelSequencer,
-)
+from cnems.common.database.table_names import TABLE_NAME
+from cnems.common.model_sequencer import IterationStatus
 from cnems.common.models_modes import ModelType
+from cnems.common.myopics.myopic_index import MyopicIndex
+from cnems.common.myopics.myopic_sequencer import MyopicModelSequencer
 from cnems.common.update_package import ExchangeSpec, UpdatePackage
 from cnems.integrator.utilities import select_solver
 from cnems.models.electricity.constants import UNMET_LOAD_PENALTY_TOL
@@ -36,7 +37,9 @@ from cnems.models.electricity.learning import (
 from cnems.models.electricity.model_sets import ModelSets
 from cnems.models.electricity.param_data import ParamData
 from cnems.models.electricity.postprocessor import (
+    core_variable_indices,
     export_variables_to_csv,
+    get_known_column_names,
     transfer_tech_data,
 )
 from cnems.models.electricity.update_reader import (
@@ -52,8 +55,13 @@ logger = getLogger(__name__)
 _LEARNING_TOLERANCE = 100.0
 _LEARNING_MAX_ITER = 20
 
+# the variables each accepted myopic window writes through the ledger:  every core output variable.
+# Only capacity_builds and capacity_retirements carry into later windows (carried_capacity, and
+# prior_learning_builds for the builds' learning experience).
+LEDGER_VARIABLES: tuple[str, ...] = tuple(core_variable_indices)
 
-class ElectricitySequencer(ModelSequencer[PowerModel, ElecConfig, ParamData]):
+
+class ElectricitySequencer(MyopicModelSequencer[PowerModel, ElecConfig, ParamData]):
     """Build/solve orchestration for the electricity :class:`PowerModel`.
 
     Ports the functionality formerly held by ``runner.py`` into the
@@ -131,6 +139,9 @@ class ElectricitySequencer(ModelSequencer[PowerModel, ElecConfig, ParamData]):
         model_config: ElecConfig,
         update_packages: Sequence[UpdatePackage] | None = None,
         strict: bool | None = None,
+        window_years: Collection[int] | None = None,
+        carried_myopic_capacity: Mapping[tuple[str, str, int], float] | None = None,
+        prior_learning_builds: Mapping[str, float] | None = None,
     ) -> tuple[ModelSets, ParamData]:
         """Preprocess the inputs, apply the update packages, and validate the result.
 
@@ -146,6 +157,14 @@ class ElectricitySequencer(ModelSequencer[PowerModel, ElecConfig, ParamData]):
             Update Packages applied to the read-in data by :class:`ElecUpdateReader`.
         strict : bool, optional
             Overrides ``common_config.strict_validation`` when given.
+        window_years : Collection[int], optional
+            A myopic window:  load only these summary years (see :class:`ModelSets`).
+        carried_myopic_capacity : Mapping[tuple[str, str, int], float], optional
+            Net MW from earlier myopic windows, added to ``available_capacity`` (see
+            :class:`ParamData`).
+        prior_learning_builds : Mapping[str, float], optional
+            MW built by each technology in earlier myopic windows; the learning curves are
+            rebased on it (see :meth:`ParamData.rebase_learning`).
 
         Returns
         -------
@@ -159,9 +178,15 @@ class ElectricitySequencer(ModelSequencer[PowerModel, ElecConfig, ParamData]):
 
         self._elec_config = model_config
         self._common_config = common_config
-        model_sets = ModelSets(common_config, model_config)
+        model_sets = ModelSets(common_config, model_config, window_years=window_years)
         logger.debug('Model set inputs produced')
-        model_params = ParamData(common_config, model_config, model_sets)
+        model_params = ParamData(
+            common_config,
+            model_config,
+            model_sets,
+            carried_myopic_capacity=carried_myopic_capacity,
+            prior_learning_builds=prior_learning_builds,
+        )
         logger.debug(
             'Model parameter inputs produced with %d dataframes and %d dictionaries',
             len(model_params.param_frames),
@@ -205,11 +230,29 @@ class ElectricitySequencer(ModelSequencer[PowerModel, ElecConfig, ParamData]):
             The built, unsolved model (also retained as :attr:`model`).
 
         """
-        model_sets, model_params = self.load_data(common_config, model_config, update_packages)
+        _, model_params = self.load_data(common_config, model_config, update_packages)
+        return self.build_from_data(model_params)
 
+    def build_from_data(self, data: ParamData) -> PowerModel:
+        """Build (but do not solve) the electricity model from already-loaded data.
+
+        Parameters
+        ----------
+        data : ParamData
+            Loaded and validated parameter data, e.g. from :meth:`load_data`; its
+            ``model_sets`` and configs are the ones built from.
+
+        Returns
+        -------
+        PowerModel
+            The built, unsolved model (also retained as :attr:`model`).
+        """
         logger.info('Building model')
         instance = PowerModel(
-            model_sets, model_params, elec_config=model_config, common_config=common_config
+            data.model_sets,
+            data,
+            elec_config=data.elec_config,
+            common_config=data.common_config,
         )
         # add electricity price dual
         instance.dual = pyo.Suffix(direction=pyo.Suffix.IMPORT)
@@ -422,3 +465,95 @@ class ElectricitySequencer(ModelSequencer[PowerModel, ElecConfig, ParamData]):
         export_variables_to_csv(instance, output_dir=scenario_dir / 'variables', core_only=True)
         logger.info('Transferring tech data (ids, labels, colors) to %s', scenario_dir)
         transfer_tech_data(self.common_config.common_data_path, scenario_dir)
+
+    # ---- myopic hooks (see MyopicModelSequencer) ----
+
+    @property
+    def model_type(self) -> ModelType:
+        """``ModelType.ELECTRICITY``."""
+        return ModelType.ELECTRICITY
+
+    @property
+    def ledger_variables(self) -> dict[str, tuple[str, list[str]]]:
+        """:data:`LEDGER_VARIABLES`, each with its results table and index column names."""
+        return {name: (TABLE_NAME[name], get_known_column_names(name)) for name in LEDGER_VARIABLES}
+
+    def load_window(
+        self, common_config: CommonConfig, model_config: ElecConfig, mi: MyopicIndex
+    ) -> ParamData:
+        """Load the parameter data for the window's analysis years (see :meth:`load_data`).
+
+        Parameters
+        ----------
+        common_config : CommonConfig
+            Common run configuration.
+        model_config : ElecConfig
+            Electricity configuration.
+        mi : MyopicIndex
+            The window to load.
+
+        Returns
+        -------
+        ParamData
+            The validated data for ``mi.included_analysis_years``, its ``available_capacity``
+            raised by the net capacity the ledger holds from before ``mi.base_year``, and its
+            learning curves rebased on the builds from before it.
+        """
+        _, params = self.load_data(
+            common_config,
+            model_config,
+            window_years=mi.included_analysis_years,
+            carried_myopic_capacity=self.carried_capacity(mi),
+            prior_learning_builds=self.prior_learning_builds(mi),
+        )
+        return params
+
+    def carried_capacity(self, mi: MyopicIndex) -> dict[tuple[str, str, int], float]:
+        """Net capacity (builds less retirements) the ledger holds from before ``mi.base_year``.
+
+        Parameters
+        ----------
+        mi : MyopicIndex
+            The window about to be loaded.
+
+        Returns
+        -------
+        dict[tuple[str, str, int], float]
+            MW by ``(region, tech, step)``; empty before any window is recorded.
+        """
+        net: defaultdict[tuple[str, str, int], float] = defaultdict(float)
+        for name, sign in (('capacity_builds', 1.0), ('capacity_retirements', -1.0)):
+            sums = self.ledger.sum_before(
+                TABLE_NAME[name], name, ('region', 'tech', 'step'), before_year=mi.base_year
+            )
+            for (region, tech, step), mw in sums.items():
+                if mw:
+                    net[region, tech, step] += sign * mw
+        if net:
+            logger.info(
+                'Carrying %0.1f MW net capacity across %d locations into window %s',
+                sum(net.values()),
+                len(net),
+                mi,
+            )
+        return dict(net)
+
+    def prior_learning_builds(self, mi: MyopicIndex) -> dict[str, float]:
+        """Gross capacity built by each technology before ``mi.base_year``, from the ledger.
+
+        The learning experience earlier windows leave to this one:  builds across every region
+        and step, retirements not netted, as the learning curve counts them.
+
+        Parameters
+        ----------
+        mi : MyopicIndex
+            The window about to be loaded.
+
+        Returns
+        -------
+        dict[str, float]
+            MW by technology; empty before any window is recorded.
+        """
+        name = 'capacity_builds'
+        sums = self.ledger.sum_before(TABLE_NAME[name], name, ('tech',), before_year=mi.base_year)
+        return {tech: mw for (tech,), mw in sums.items() if mw}

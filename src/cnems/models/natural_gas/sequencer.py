@@ -8,19 +8,19 @@ Created on:  8/14/26
 
 import logging
 import sys
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Any
 
 from pyomo.common.numeric_types import value
 from pyomo.opt import SolverFactory, check_optimal_termination
 
 from cnems.common.common_config import CommonConfig, parse_config_file
+from cnems.common.database.table_names import NG_TABLE_NAME
 from cnems.common.log_setup import setup_control_loop_logging
-from cnems.common.model_sequencer import (
-    IterationStatus,
-    ModelSequencer,
-)
+from cnems.common.model_sequencer import IterationStatus
 from cnems.common.models_modes import ModelType
+from cnems.common.myopics.myopic_index import MyopicIndex
+from cnems.common.myopics.myopic_sequencer import MyopicModelSequencer
 from cnems.common.update_package import ExchangeSpec, UpdatePackage
 from cnems.definitions import PROJECT_ROOT
 from cnems.models.natural_gas.constants import UNSERVED_PENALTY_TOL
@@ -34,8 +34,24 @@ from cnems.models.natural_gas.update_writer import NGUpdateWriter
 
 logger = logging.getLogger(__name__)
 
+# the components each accepted myopic window writes through the ledger, with their index columns.
+# Nothing carries into later windows:  no constraint or cost links one year to the next.
+LEDGER_VARIABLES: dict[str, list[str]] = {
+    'sstep': ['region', 'step', 'year'],
+    'production_total': ['region', 'year'],
+    'pipe_flow': ['origin', 'destination', 'year'],
+    'lng_import': ['region', 'partner', 'year'],
+    'lng_export_step': ['region', 'partner', 'seg', 'year'],
+    'stor_inject': ['region', 'year'],
+    'stor_withdraw': ['region', 'year'],
+    'unserved': ['region', 'year'],
+    'slack_demand': ['region', 'year'],
+}
+# the regional price (the demand-balance dual), written beside the components
+PRICE_TABLE = NG_TABLE_NAME['gas_price']
 
-class NGSequencer(ModelSequencer[NGModel, NGConfig, NGData]):
+
+class NGSequencer(MyopicModelSequencer[NGModel, NGConfig, NGData]):
     """Sequencer for Natural Gas models."""
 
     def __init__(self, exchange: ExchangeSpec | None = None):
@@ -103,6 +119,43 @@ class NGSequencer(ModelSequencer[NGModel, NGConfig, NGData]):
             If the loaded data fails ``data_validation.validate_all`` and
             ``common_config.strict_validation`` is set.
         """
+        data = self.load_data(common_config, model_config, update_packages)
+        return self.build_from_data(data)
+
+    def load_data(
+        self,
+        common_config: CommonConfig,
+        model_config: NGConfig,
+        update_packages: Sequence[UpdatePackage] | None = None,
+        window_years: Collection[int] | None = None,
+    ) -> NGData:
+        """Load the input data, apply the update packages, and validate the result.
+
+        Retains the configs, as :meth:`build_model` does.
+
+        Parameters
+        ----------
+        common_config : CommonConfig
+            The ``[common]`` settings.
+        model_config : NGConfig
+            The ``[natural_gas]`` settings.
+        update_packages : Sequence[UpdatePackage], optional
+            Inbound data updates; see :meth:`build_model`.
+        window_years : Collection[int], optional
+            A myopic window:  load only these summary years.  All of them by default.
+
+        Returns
+        -------
+        NGData
+            The loaded, updated and validated data.
+
+        Raises
+        ------
+        NotImplementedError
+            If an update package has no registered handler.
+        DataValidationError
+            If the data fails validation and ``common_config.strict_validation`` is set.
+        """
         self._common_config = common_config
         self._ng_config = model_config
         update_packages = list(update_packages or [])
@@ -110,13 +163,32 @@ class NGSequencer(ModelSequencer[NGModel, NGConfig, NGData]):
             common_config=common_config,
             ng_config=model_config,
             superseded=self._reader.superseded_sectors(update_packages),
+            years=window_years,
         )
         self._reader.read(update_packages, data)
 
         logger.info('Validating input data')
         validate_all(data, strict=common_config.strict_validation)
+        return data
 
-        self._model = NGModel(model_data=data, common_config=common_config, ng_config=model_config)
+    def build_from_data(self, data: NGData) -> NGModel:
+        """Build (but do not solve) the model from already-loaded data, with the retained configs.
+
+        Parameters
+        ----------
+        data : NGData
+            Loaded and validated data, e.g. from :meth:`load_data`.
+
+        Returns
+        -------
+        NGModel
+            The built, unsolved model (also retained as :attr:`model`).
+        """
+        if self._ng_config is None:
+            raise RuntimeError('build_from_data called before load_data')
+        self._model = NGModel(
+            model_data=data, common_config=self.common_config, ng_config=self._ng_config
+        )
         # a solver holds the model it last solved, so a new model needs a new one
         self._opt = None
         self._solver_name = None
@@ -360,6 +432,64 @@ class NGSequencer(ModelSequencer[NGModel, NGConfig, NGData]):
     def get_objective_value(self) -> float | None:
         """Get the solved objective value (``total_cost``, in dollars)."""
         return value(self.model.total_cost)
+
+    # ---- myopic hooks (see MyopicModelSequencer) ----
+
+    @property
+    def model_type(self) -> ModelType:
+        """``ModelType.NATURAL_GAS``."""
+        return ModelType.NATURAL_GAS
+
+    @property
+    def ledger_variables(self) -> dict[str, tuple[str, list[str]]]:
+        """:data:`LEDGER_VARIABLES`, each with its results table."""
+        return {name: (NG_TABLE_NAME[name], columns) for name, columns in LEDGER_VARIABLES.items()}
+
+    @property
+    def ledger_tables(self) -> list[str]:
+        """The tables of :attr:`ledger_variables`, and the price table."""
+        return [*super().ledger_tables, PRICE_TABLE]
+
+    def load_window(
+        self, common_config: CommonConfig, model_config: NGConfig, mi: MyopicIndex
+    ) -> NGData:
+        """Load the data for the window's analysis years (see :meth:`load_data`).
+
+        Nothing from earlier windows adjusts it:  the model has no year-to-year link.
+
+        Parameters
+        ----------
+        common_config : CommonConfig
+            The ``[common]`` settings, with ``myopic`` settings.
+        model_config : NGConfig
+            The ``[natural_gas]`` settings.
+        mi : MyopicIndex
+            The window to load.
+
+        Returns
+        -------
+        NGData
+            The validated data for ``mi.included_analysis_years``.
+        """
+        return self.load_data(common_config, model_config, window_years=mi.included_analysis_years)
+
+    def write_window(self, mi: MyopicIndex, status: IterationStatus) -> None:
+        """Write the window's components (see the base class) and its regional gas prices.
+
+        Parameters
+        ----------
+        mi : MyopicIndex
+            The window just accepted.
+        status : IterationStatus
+            Its solve status.
+        """
+        prices = self.model.poll_gas_price()
+        self.ledger.write(
+            PRICE_TABLE,
+            ['region', 'year', 'gas_price'],
+            [(gi.region, gi.year, price) for gi, price in prices.items()],
+        )
+        super().write_window(mi, status)
 
 
 if __name__ == '__main__':

@@ -18,7 +18,7 @@ from pydantic import ValidationError
 from cnems.common.common_config import CommonConfig, ModelConfig
 from cnems.common.model_sequencer import IterationStatus
 from cnems.common.models_modes import ModelType, resolve_models_to_run
-from cnems.executors.run_log import start_run_log
+from cnems.drivers.run_log import start_run_log
 from cnems.models.registry import REGISTRY, build_model_config
 
 logger = logging.getLogger(__name__)

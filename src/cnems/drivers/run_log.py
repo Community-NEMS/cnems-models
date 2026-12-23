@@ -6,7 +6,7 @@ Written with:  Claude Opus 5.5 (Anthropic)
 Contact:  jeff@westernspark.us
 Created on:  12/9/26
 
-Output folder and run log setup shared by the executors that run in a single process.
+Output folder and run log setup shared by the drivers that run in a single process.
 """
 
 import logging

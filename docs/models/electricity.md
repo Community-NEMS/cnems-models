@@ -237,7 +237,8 @@ Capacity expansion cost, (4a) when `expansion_learning_type` is `nonlinear` and 
 
 Builds are financed by a loan. Each build's overnight cost $C$ is charged as its discounted loan cost
 $DLC_y(C)$: the sum of the level payments on a loan of $C$ starting in the year $v_y$, counted through the last
-model year $y_e$ (but at least $n_{min}$, and at most the loan term), each discounted to the start of the
+model year $y_e$ (`horizon_end_year`, the last summary year, which a [myopic](electricity_myopic.md) window that
+ends sooner still counts through), but at least $n_{min}$ and at most the loan term, each discounted to the start of the
 first calendar year represented, $y_0$. A build in
 representative year $y$ serves every calendar year $y$ stands for, so its loan starts in the first of them,
 $v_y = y - WY_y + 1$; without year aggregation $WY_y = 1$ and $v_y = y$:

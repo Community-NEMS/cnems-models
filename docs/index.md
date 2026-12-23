@@ -26,6 +26,8 @@ the unmaintained Model Runner).
 
 - [Standalone Runs](run_modes/standalone.md): one model is built, solved, and reported through
   its sequencer. The RPS feasibility run is described there too.
+- [Myopic Runs](run_modes/myopic.md): one model is solved window by window over its summary
+  years, with each window seeing only a few years ahead.
 - [Integrated Runs](run_modes/integrated.md): models are solved together with Jacobi iteration
   and exchange results through update packages.
 

@@ -17,7 +17,6 @@ import pytest
 from pyomo.common.numeric_types import value
 
 from cnems.common.common_config import CommonConfig
-from cnems.common.iterative_sequencer import IterativeSequencer
 from cnems.common.model_sequencer import IterationStatus
 from cnems.common.models_modes import ModelType
 from cnems.common.update_package import (
@@ -26,6 +25,7 @@ from cnems.common.update_package import (
     ExchangeSpec,
     NGElectricalDemandPackage,
 )
+from cnems.integrator.iterative_sequencer import IterativeSequencer
 from cnems.models.electricity.elec_config import ElecConfig
 from cnems.models.electricity.electricity_model import PowerModel
 from cnems.models.electricity.sequencer import ElectricitySequencer

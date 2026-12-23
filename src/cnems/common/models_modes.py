@@ -29,6 +29,7 @@ class RunMode(Enum):
     """Defines the different modes that the model can be run in."""
 
     STANDALONE = 'standalone'
+    STANDALONE_MYOPIC = 'standalone myopic'  # one model, solved window by window
     INTEGRATED_JACOBI = 'integrated jacobi'
     INTEGRATED_GS = 'integrated gs'
     RPS_FEASIBILITY = 'rps_feasibility'  # electricity:  load the data and report, no solve

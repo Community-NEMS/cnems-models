@@ -9,15 +9,16 @@ from warnings import deprecated
 
 # Import python modules
 from cnems.common.common_config import parse_config_file
-from cnems.common.iterative_sequencer import RunStatus
 from cnems.common.model_sequencer import IterationStatus
 from cnems.common.models_modes import RunMode
 from cnems.common.utilities import get_args
 from cnems.definitions import PROJECT_ROOT
-from cnems.executors.rps_feasibility import run_rps_feasibility
-from cnems.executors.standalone import run_standalone
+from cnems.drivers.rps_feasibility import run_rps_feasibility
+from cnems.drivers.standalone import run_standalone
+from cnems.drivers.standalone_myopic import StandaloneMyopicDriver
 from cnems.integrator.gauss_seidel.gs_iterator import GaussSeidelIterator
 from cnems.integrator.iteration_plot import plot_objectives
+from cnems.integrator.iterative_sequencer import RunStatus
 from cnems.integrator.jacobi.jacobi_iterator import JacobiIterator
 
 logger = logging.getLogger(__name__)
@@ -78,6 +79,9 @@ def main(config_path: Path, debug: bool = False) -> int:
         # each run mode claims the output folder and sets up its own logging
         case RunMode.STANDALONE:
             codes = [EXIT_CODES[s] for s in run_standalone(common_config, remainder, debug=debug)]
+        case RunMode.STANDALONE_MYOPIC:
+            statuses = StandaloneMyopicDriver().run(common_config, remainder, debug=debug)
+            codes = [EXIT_CODES[s] for s in statuses]
         case RunMode.RPS_FEASIBILITY:
             run_rps_feasibility(common_config, remainder, debug=debug)
         case RunMode.INTEGRATED_JACOBI:

@@ -14,7 +14,7 @@ The code is the installable `cnems` package in a src layout (`src/cnems/`), inst
 editable by pixi (`[tool.pixi.pypi-dependencies]`). The modelling code is `cnems.common`,
 `cnems.integrator`, and `cnems.models`; `cnems.main` is the CLI (`cnems`
 console script / `python -m cnems`), which only dispatches on `RunMode` to a run mode: the
-`cnems.executors` (`standalone`, `rps_feasibility`) or the `cnems.integrator` iterators. Each
+`cnems.drivers` (`standalone`, `standalone_myopic`, `rps_feasibility`) or the `cnems.integrator` iterators. Each
 model's config section, config class, and sequencer are listed once in
 `cnems.models.registry.REGISTRY`. `cnems.definitions.PROJECT_ROOT` is the repo root, against
 which `input/`, `run_configs/`, and `output/` resolve. Always import with the full `cnems.` prefix
@@ -36,7 +36,13 @@ terms) live on `CommonConfig.accounting`, an `AccountingConfig`
 (`src/cnems/common/accounting/accounting_config.py`) read from an optional `[common.accounting]`
 table and defaulting to `DEFAULT_ACCOUNTING_CONFIG`. Costs are discounted to the start of the first
 calendar year represented (`CommonConfig.discount_base_year`: `aggregate_start_year` when years are
-aggregated, else the first summary year), not to `currency_base_year`, which is reserved for later use. See `run_configs/*.toml` and `tests/electric/basic_elec_config.toml` for
+aggregated, else the first summary year), not to `currency_base_year`, which is reserved for later use.
+Myopic settings (`view`, `step`, `unmet_load_reversion`) are a `MyopicConfig`
+(`src/cnems/common/myopics/myopic_config.py`) read from a `[common.myopic]` table, required only by
+`RunMode.STANDALONE_MYOPIC`. A myopic run solves the summary years window by window
+(`MyopicModelSequencer` hooks, driven by `StandaloneMyopicDriver`); every window discounts to the
+run's `discount_base_year` and costs loan payments through the run's `horizon_end_year` (the last
+summary year), not the window's own last year. See `run_configs/*.toml` and `tests/electric/basic_elec_config.toml` for
 working examples.
 
 ## Commands
@@ -96,8 +102,8 @@ cnems [config_path]                # or: python -m cnems [config_path]
 5. The ABC holds the shared state (`model`, `common_config`, `last_status`, the run's
    `ExchangeSpec`) and has one run function, `run(common_config, model_config)`: the standalone
    build → solve → postprocess sequence. Other run modes call the steps from their own layer:
-   `cnems.executors` (standalone, RPS feasibility) and the iterators, which share
-   `IterativeSequencer.solve_iteration(sequencer)` (`src/cnems/common/iterative_sequencer.py`).
+   `cnems.drivers` (standalone, standalone myopic, RPS feasibility) and the iterators, which share
+   `IterativeSequencer.solve_iteration(sequencer)` (`src/cnems/integrator/iterative_sequencer.py`).
 
 ### Update packages (inter-model data exchange)
 

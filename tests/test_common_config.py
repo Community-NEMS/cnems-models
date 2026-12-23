@@ -138,11 +138,12 @@ def test_existing_scenario_dir_is_enumerated(config_kwargs, caplog, capsys, take
 def test_year_aggregation_settings_accepted(
     config_kwargs, overrides, aggregated: bool, base_year: int
 ):
-    """Aggregation follows from the years; costs are discounted to the first year represented."""
+    """Aggregation follows from the years; costs run from the first year to the last."""
     config = CommonConfig(**(config_kwargs | overrides))
     assert config.summary_years == overrides['summary_years']
     assert config.aggregate_years is aggregated
     assert config.discount_base_year == base_year
+    assert config.horizon_end_year == overrides['summary_years'][-1]
 
 
 @pytest.mark.parametrize(
@@ -188,6 +189,24 @@ def test_summary_years_rejected(config_kwargs, summary_years, match):
     overrides = {'aggregate_start_year': 2020, 'summary_years': summary_years}
     with pytest.raises(ValidationError, match=match):
         CommonConfig(**(config_kwargs | overrides))
+
+
+@pytest.mark.parametrize(
+    'overrides,match',
+    [
+        ({'summary_years': [2025, 2026]}, r'requires a \[common.myopic\] table'),
+        ({'summary_years': [2025], 'myopic': {'view': 1, 'step': 1}}, 'at least two'),
+    ],
+    ids=['no_myopic_table', 'one_summary_year'],
+)
+def test_myopic_settings_rejected(config_kwargs, overrides, match):
+    """A myopic run needs its settings table and more than one summary year.
+
+    The objective of this test is to show that a ``standalone myopic`` config is refused up front
+    when it has no ``[common.myopic]`` table, or has a single summary year to step through.
+    """
+    with pytest.raises(ValidationError, match=match):
+        CommonConfig(**(config_kwargs | {'mode': 'standalone myopic'} | overrides))
 
 
 # —————————————————————————————————————————————————————————————————— Accounting
@@ -273,3 +292,20 @@ def test_accounting_from_toml(config_kwargs, tmp_path):
     config, remainder = CommonConfig.from_toml(path)
     assert config.accounting.model_dump() == CUSTOM_ACCOUNTING
     assert remainder == {'other_section': {'flag': True}}
+
+
+def test_database_path_resolves_under_output_path(config_kwargs, tmp_path):
+    """A relative ``database_path`` (the default included) lands under ``output_path``."""
+    default = CommonConfig(**config_kwargs)
+    assert default.database_path == default.output_path / 'cnems_db.sqlite'
+
+    nested = CommonConfig(**config_kwargs | {'database_path': 'db/results.sqlite'})
+    assert nested.database_path == nested.output_path / 'db' / 'results.sqlite'
+
+
+def test_absolute_database_path_is_kept(config_kwargs, tmp_path):
+    """An absolute ``database_path`` is kept, so re-validating a config leaves it unchanged."""
+    path = tmp_path / 'elsewhere' / 'results.sqlite'
+    config = CommonConfig(**config_kwargs | {'database_path': path})
+    assert config.database_path == path
+    assert CommonConfig.model_validate(config.model_dump()).database_path == path

@@ -14,6 +14,7 @@ module-level side effect of spawning a docs HTTP server subprocess.
 
 import json
 import logging
+from contextlib import suppress
 from enum import Enum
 from pathlib import Path
 from types import UnionType
@@ -149,6 +150,10 @@ def _build_section_rows(section: str, model_cls: type, instance: Any) -> list[Co
         if isinstance(base, type) and issubclass(base, BaseModel):
             continue
         current = getattr(instance, name)
+        if isinstance(instance, CommonConfig) and name == 'database_path':
+            # resolved under output_path, not PROJECT_ROOT, so it is shown relative to that
+            with suppress(ValueError):
+                current = current.relative_to(instance.output_path)
         component = _build_field_input(section, name, field.annotation, current)
         rows.append(
             html.Div(

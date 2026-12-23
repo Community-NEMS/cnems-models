@@ -15,12 +15,12 @@ from pathlib import Path
 import pytest
 
 from cnems.common.common_config import parse_config_file
-from cnems.common.iterative_sequencer import RunStatus
 from cnems.common.log_setup import _retire_previous_setup
 from cnems.common.model_sequencer import IterationStatus
 from cnems.common.models_modes import ModelType
 from cnems.definitions import PROJECT_ROOT
 from cnems.integrator.gauss_seidel.gs_iterator import GaussSeidelIterator
+from cnems.integrator.iterative_sequencer import RunStatus
 
 
 @pytest.fixture

@@ -13,6 +13,7 @@ extra_javascript = [
 
 nav = [
   { "Home" = "index.md" },
+  { "Cost Accounting" = "accounting.md" },
   { "Run Modes" = [
     { "Standalone Runs" = "run_modes/standalone.md" },
         { "Myopic Runs" = "run_modes/myopic.md" },

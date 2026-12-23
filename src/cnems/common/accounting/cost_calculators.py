@@ -134,6 +134,7 @@ def loan_cost(
     capacity_cost: float | Expression,
     loan_rate: float,
     loan_lifetime: int,
+    tech_lifetime: int,
     min_loan_payments: int,
     p_0: int,
     p_e: int,
@@ -143,11 +144,17 @@ def loan_cost(
     """
     Cost of the loan financing a capacity investment, within the planning horizon.
 
+    The whole loan is valued at ``vintage`` and re-amortized over ``tech_lifetime`` at the
+    discount rate, and only the re-amortized payments within the horizon are counted (the Temoa
+    method).  This spreads the capital cost over the years the capacity serves, so a build whose
+    life runs past the horizon is charged only for its years inside it, whatever its loan term.
+    When the two lifetimes are equal, the re-amortized payments are the loan payments.
+
     Timing:  payments are level and made at the end of each year, starting in ``vintage``, and
     are discounted to the start of ``p_0``.  This is the convention ``pv_to_annuity`` (the
-    capital recovery factor) assumes, so when ``discount_rate == loan_rate`` and every payment
-    falls in the horizon, the payments are worth exactly the principal at the start of
-    ``vintage``.
+    capital recovery factor) assumes, so when ``discount_rate == loan_rate`` and the whole
+    ``tech_lifetime`` falls in the horizon, the payments are worth exactly the principal at the
+    start of ``vintage``.
 
     Parameters
     ----------
@@ -159,9 +166,12 @@ def loan_cost(
         Interest rate on the loan.
     loan_lifetime : int
         Loan term, in years.
+    tech_lifetime : int
+        Years over which the loan's value is re-amortized: the life of the capacity, after any
+        cap (see ``AccountingConfig.amortization_life``).
     min_loan_payments : int
-        Minimum number of loan payments to make in the case they are eclipsed
-        by the analysis horizon
+        Minimum number of re-amortized payments to count when the horizon ends sooner; never
+        more than ``tech_lifetime``.
     p_0 : int
         Year costs are discounted to.
     p_e : int
@@ -179,6 +189,11 @@ def loan_cost(
     """
     if min_loan_payments <= 0:
         raise ValueError('min_loan_payments must be > 0')
+    if tech_lifetime <= 0:
+        raise ValueError('tech_lifetime must be > 0')
+
+    # a zero rate makes every factor below a simple count of payments
+    rate = discount_rate or 0.0
 
     # calculate the amortised loan repayment (annuity)
     annuity_payment = (
@@ -188,24 +203,23 @@ def loan_cost(
         * pv_to_annuity(rate=loan_rate, periods=loan_lifetime)
     )
 
-    # determine number of loan payments to make based on end condition
+    # value of the whole loan at the start of the vintage year, re-amortized over the tech lifetime
+    reamortized_payment = (
+        annuity_payment
+        * annuity_to_pv(rate=rate, periods=loan_lifetime)
+        * pv_to_annuity(rate=rate, periods=tech_lifetime)
+    )
+
+    # determine number of re-amortized payments to count based on end condition
     # we have a +1 here because the last year it typically *in* the analysis in CNEMS
     least_periods = max(p_e - vintage + 1, min_loan_payments)
-    periods = min(least_periods, loan_lifetime)
+    periods = min(least_periods, tech_lifetime)
 
-    if not discount_rate:
-        # Undiscounted result: sum of loan payments within the planning horizon
-        present_value = annuity_payment * periods
-    else:
-        # Discounted result
+    # PV of the counted payments at the start of the vintage year
+    pv_at_vintage = reamortized_payment * annuity_to_pv(rate=rate, periods=periods)
 
-        # PV of the counted payments at the start of the vintage year
-        pv_at_vintage = annuity_payment * annuity_to_pv(rate=discount_rate, periods=periods)
-
-        # discount from the start of the vintage year to the start of p_0
-        present_value = pv_at_vintage * fv_to_pv(discount_rate, vintage - p_0)
-
-    return present_value
+    # discount from the start of the vintage year to the start of p_0
+    return pv_at_vintage * fv_to_pv(rate, vintage - p_0)
 
 
 # DEPRECATED:  not currently used.  The models discount recurring costs with `discount_factor`

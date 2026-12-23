@@ -37,6 +37,8 @@ terms) live on `CommonConfig.accounting`, an `AccountingConfig`
 table and defaulting to `DEFAULT_ACCOUNTING_CONFIG`. Costs are discounted to the start of the first
 calendar year represented (`CommonConfig.discount_base_year`: `aggregate_start_year` when years are
 aggregated, else the first summary year), not to `currency_base_year`, which is reserved for later use.
+The method (discounting, and re-amortizing a build's loan over its tech life) is documented in
+`docs/accounting.md`; keep it in step with `common/accounting`.
 Myopic settings (`view`, `step`, `unmet_load_reversion`) are a `MyopicConfig`
 (`src/cnems/common/myopics/myopic_config.py`) read from a `[common.myopic]` table, required only by
 `RunMode.STANDALONE_MYOPIC`. A myopic run solves the summary years window by window

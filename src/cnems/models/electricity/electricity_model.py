@@ -886,9 +886,9 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
 
         # if capacity expansion is on
         if elec_config.capacity_expansion:
-            # builds are financed by a loan; only its payments within the horizon (through
-            # `horizon_end_year`) are costed, discounted to the start of `discount_base_year`
-            # (see `loan_cost`)
+            # builds are financed by a loan, re-amortized over the tech life; only the payments
+            # within the horizon (through `horizon_end_year`) are costed, discounted to the start
+            # of `discount_base_year` (see `loan_cost`)
             last_year = model_sets.horizon_end_year
 
             def discounted_loan_cost(capacity: Any, unit_cost: Any, year: int) -> Any:
@@ -912,7 +912,7 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
                 Returns
                 -------
                 Any
-                    The loan payments within the horizon, discounted to the start of
+                    The re-amortized payments within the horizon, discounted to the start of
                     ``discount_base_year``.
                 """
                 vintage = year - int(pyo.value(self.weight_year[year])) + 1  # block's first year
@@ -921,6 +921,7 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
                     capacity_cost=unit_cost,
                     loan_rate=acct.loan_rate,
                     loan_lifetime=acct.default_loan_life,
+                    tech_lifetime=acct.amortization_life(acct.default_tech_life),
                     min_loan_payments=acct.min_loan_payments,
                     p_0=base_year,
                     p_e=last_year,

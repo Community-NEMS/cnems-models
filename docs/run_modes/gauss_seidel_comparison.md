@@ -1,5 +1,9 @@
 # Gauss-Seidel and Jacobi for the electricity and natural gas coupling
 
+> The timings and the description of Jacobi on this page predate Jacobi's held models. Jacobi now
+> also builds each model once and updates it in place, so its times here are out of date; see
+> [Integrated](integrated.md#jacobi-iteration).
+
 
 ## 1. Summary
 

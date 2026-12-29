@@ -9,7 +9,7 @@ Created on:  9/28/26
 Custom exceptions shared across the models and the integrator.
 
 Keep each one a plain subclass of a built-in exception carrying just a message:  models run in
-pool workers during integrated runs, and a worker returns an exception to its caller by pickling
+worker processes during integrated runs, and a worker returns an exception to its caller by pickling
 it, which a custom ``__init__`` signature can break.
 """
 
@@ -17,6 +17,6 @@ it, which a custom ``__init__`` signature can break.
 class DataValidationError(ValueError):
     """Input data failed validation; the details are in the log.
 
-    Raised rather than exiting the process, so the failure also surfaces from a pool worker
+    Raised rather than exiting the process, so the failure also surfaces from a worker process
     (where ``SystemExit`` would kill the worker silently and leave its caller waiting).
     """

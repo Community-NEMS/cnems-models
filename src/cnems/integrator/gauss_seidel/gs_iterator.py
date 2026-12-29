@@ -5,17 +5,17 @@ Written by:  Sauleh Siddiqui
 Contact:  sauleh@american.edu
 Created on:  10/2/26
 
-Gauss-Seidel iteration over the electricity and natural gas models, and the Magic HSM test model.
+Gauss-Seidel iteration over the models selected in the run config, solved in turn.
 
-The selected models are built once and held in the control process.  Each iteration runs Magic
-HSM and electricity on the latest gas prices, then gas on that iteration's capacity and burn,
-applying each model's inbound packages to its held instance with ``update_model``.  Package
-routing (``route_updates``), the stopping test and the rest of the bookkeeping
-(``src/cnems/integrator/bookeeping_utilities.py``) are shared with the Jacobi iterator.
+The selected models are built once and held in the control process.  Each iteration runs them in
+a fixed order (by default Magic HSM and electricity on the latest gas prices, then gas on that
+iteration's capacity and burn), applying each model's inbound packages to its held instance with
+``update_model``.  Package routing (``route_updates``), the stopping test and the rest of the
+bookkeeping (``src/cnems/integrator/bookeeping_utilities.py``) are shared with the Jacobi iterator.
 """
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from time import perf_counter
 from typing import Any
@@ -60,18 +60,12 @@ from cnems.models.registry import REGISTRY, build_model_configs
 
 logger = logging.getLogger(__name__)
 
-# the solve order in each iteration, over the models a run selects:  gas sees that iteration's
-# capacity and burn
-GS_ORDER: tuple[ModelType, ...] = (
+# the order a run's selected models are circuited (solved) in each iteration:  gas sees that
+# iteration's capacity and burn.  GaussSeidelIterator.run can override it
+GS_CIRCUIT: tuple[ModelType, ...] = (
     ModelType.MAGIC_HSM,
     ModelType.ELECTRICITY,
     ModelType.NATURAL_GAS,
-)
-# the model sets the iterator runs
-GS_RUNS: tuple[frozenset[ModelType], ...] = (
-    frozenset({ModelType.ELECTRICITY, ModelType.NATURAL_GAS}),
-    frozenset({ModelType.MAGIC_HSM, ModelType.NATURAL_GAS}),
-    frozenset({ModelType.MAGIC_HSM, ModelType.ELECTRICITY, ModelType.NATURAL_GAS}),
 )
 
 
@@ -152,7 +146,7 @@ def format_exchange(summary: dict[str, dict[int, float]]) -> str:
 
 
 class GaussSeidelIterator(IterativeSequencer[GaussSeidelConfig]):
-    """Gauss-Seidel iteration over one of the model sets in ``GS_RUNS``.
+    """Gauss-Seidel iteration over the models selected by ``models_to_run``.
 
     Settings come from ``gs_config.toml`` beside this module.  The stopping rule is the Jacobi
     iterator's, so the two can be compared at the same tolerance.
@@ -176,12 +170,12 @@ class GaussSeidelIterator(IterativeSequencer[GaussSeidelConfig]):
     def _process_configs(
         self, common_config: CommonConfig, remainder: dict[str, Any]
     ) -> dict[ModelType, ModelConfig]:
-        """Build the config of each selected model, in ``GS_ORDER``.
+        """Build the config of each model selected by ``common_config.models_to_run``.
 
         Parameters
         ----------
         common_config : CommonConfig
-            Common run configuration; its ``models_to_run`` must select one of ``GS_RUNS``
+            Common run configuration; its ``models_to_run`` selects the models
             (``['all']`` selects electricity and natural gas; ``['all', 'magic_hsm']`` adds
             Magic HSM).
         remainder : dict
@@ -191,31 +185,34 @@ class GaussSeidelIterator(IterativeSequencer[GaussSeidelConfig]):
         Returns
         -------
         dict of ModelType to ModelConfig
-            One config per selected model, in ``GS_ORDER``.
+            One config per selected model, in ``models_to_run`` order.
 
         Raises
         ------
         ValueError
-            If the selected models are not one of ``GS_RUNS``, a section is missing, or the
-            configs cannot run together (``check_model_configs``).
+            If fewer than two models are selected, a section is missing, or the configs cannot
+            run together (``check_model_configs``).
         """
-        selected = frozenset(resolve_models_to_run(common_config.models_to_run))
-        if selected not in GS_RUNS:
+        selected = resolve_models_to_run(common_config.models_to_run)
+        if len(set(selected)) < 2:
             raise ValueError(
-                'The Gauss-Seidel iterator runs one of '
-                f'{[sorted(m.value for m in run) for run in GS_RUNS]}; '
-                f'models_to_run selects {sorted(m.value for m in selected)}'
+                'The Gauss-Seidel iterator needs at least two models; '
+                f'models_to_run selects {[m.value for m in selected]}'
             )
-        configs = build_model_configs((m for m in GS_ORDER if m in selected), remainder)
+        configs = build_model_configs(selected, remainder)
         check_model_configs(configs)
         return configs
 
     def run(
-        self, common_config: CommonConfig, remainder: dict[str, Any], **kwargs
+        self,
+        common_config: CommonConfig,
+        remainder: dict[str, Any],
+        circuit: Sequence[ModelType] = GS_CIRCUIT,
+        **kwargs,
     ) -> tuple[RunStatus, dict[int, list[IterationResult]]]:
         """Build the selected models once, then iterate until converged or iteration-capped.
 
-        Each iteration runs the models in ``GS_ORDER``, each on the packages last accepted from
+        Each iteration runs the models in ``circuit`` order, each on the packages last accepted from
         the others, so a later model sees what an earlier one sent in the same iteration.  A
         model whose status is outside ``ALLOW_OUTBOUND_UPDATES`` keeps its last accepted
         packages, and the run stops as the Jacobi iterator's does (:class:`ConvergenceTracker`).
@@ -230,29 +227,44 @@ class GaussSeidelIterator(IterativeSequencer[GaussSeidelConfig]):
             Common run configuration; its scenario output folder is claimed here.
         remainder : dict
             The config file's other sections:  one per selected model.
+        circuit : sequence of ModelType, default GS_CIRCUIT
+            The order to circuit (solve) the selected models in.  It must name every
+            selected model, and may name others.
         **kwargs
             Unused; accepted to match :meth:`IterativeSequencer.run`.
 
         Returns
         -------
         tuple of (RunStatus, dict of int to list of IterationResult)
-            ``CONVERGED`` or ``ITERATION_LIMIT``, and each iteration's results in solve order.
+            ``CONVERGED`` or ``ITERATION_LIMIT``, and each iteration's results in circuit order.
             Each result's ``timings`` holds ``update``, ``solve`` and ``collect`` seconds, plus
             ``build`` in iteration 1.
+
+        Raises
+        ------
+        ValueError
+            If ``circuit`` omits a selected model, or from :meth:`_process_configs`.
         """
         common_config.make_scenario_dir()
         setup_control_loop_logging(common_config.output_folder / 'MAIN.log')
         logger.info('Starting %s run for scenario "%s"', self.label, common_config.scenario_name)
         configs = self._process_configs(common_config, remainder)
 
-        order = tuple(configs)
-        exchange = self._build_exchange(order)
+        unplaced = set(configs) - set(circuit)
+        if unplaced:
+            raise ValueError(
+                f'circuit {[m.value for m in circuit]} omits selected model(s) '
+                f'{sorted(m.value for m in unplaced)}'
+            )
+        # the run's circuit:  the selected models, in circuit order
+        run_circuit = tuple(model for model in circuit if model in configs)
+        exchange = self._build_exchange(run_circuit)
         sequencers: dict[ModelType, ModelSequencer[Any, Any, Any]] = {
-            model: REGISTRY[model].sequencer_class(exchange) for model in order
+            model: REGISTRY[model].sequencer_class(exchange) for model in run_circuit
         }
-        logs = {m: common_config.output_folder / f'{m.value}.log' for m in order}
+        logs = {m: common_config.output_folder / f'{m.value}.log' for m in run_circuit}
         build_seconds: dict[ModelType, float] = {}
-        for model in order:
+        for model in run_circuit:
             start = perf_counter()
             self._in_model_log(
                 model,
@@ -265,7 +277,7 @@ class GaussSeidelIterator(IterativeSequencer[GaussSeidelConfig]):
             build_seconds[model] = perf_counter() - start
 
         tracker = ConvergenceTracker(self.config.epsilon, self.config.convergence_iterations)
-        monitor = IterationMonitor(order, delta_mode=self.config.monitor_delta_mode)
+        monitor = IterationMonitor(run_circuit, delta_mode=self.config.monitor_delta_mode)
         console = Console()
         accepted: dict[ModelType, list[UpdatePackage]] = {}
         all_results: dict[int, list[IterationResult]] = {}
@@ -273,10 +285,10 @@ class GaussSeidelIterator(IterativeSequencer[GaussSeidelConfig]):
         converged = False
         while not converged and iteration <= self.config.iteration_limit:
             results: list[IterationResult] = []
-            for model in order:
+            for model in run_circuit:
                 # TODO:  check the packages produced against exchange.expected, once it is decided
                 #        how a missing or unexpected exchange feeds routing and the run status
-                inbound = route_updates(accepted, order)[model]
+                inbound = route_updates(accepted, run_circuit)[model]
                 start = perf_counter()
                 self._in_model_log(
                     model, logs[model], 'update', sequencers[model].update_model, inbound

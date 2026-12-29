@@ -114,9 +114,9 @@ flowchart TD
 ```
 
 Each model runs in its own worker process for the whole run, a `ModelWorker`
-(`src/cnems/integrator/model_worker.py`). The worker creates the model's sequencer from the model
-registry (`REGISTRY` in `src/cnems/models/registry.py`) when it starts and holds it between
-iterations; only configs, packages and results cross between processes. Before the first
+(`src/cnems/integrator/model_worker.py`). The iterator looks the model's sequencer class up in the
+model registry (`REGISTRY` in `src/cnems/models/registry.py`) and passes it to the worker, which
+creates the sequencer when it starts and holds it between iterations; only configs, packages and results cross between processes. Before the first
 iteration, each worker builds its model once from its input files (`build_step`, no packages).
 Within one iteration, each worker runs `update_step` on its sequencer:
 
@@ -176,8 +176,8 @@ Things to know about the current loop:
 ## Gauss-Seidel Iteration (experimental)
 
 `GaussSeidelIterator` in `src/cnems/integrator/gauss_seidel/gs_iterator.py` is a second
-`IterativeSequencer`. It runs electricity with natural gas, Magic HSM with natural gas, or all three
-(`GS_RUNS`), through `cnems.main` with `[common]` mode `"integrated gs"`:
+`IterativeSequencer`. It runs any two or more of electricity, natural gas and Magic HSM, through
+`cnems.main` with `[common]` mode `"integrated gs"`:
 
 ```sh
 pixi shell
@@ -189,7 +189,8 @@ pixi run gs-compare    # Jacobi and Gauss-Seidel on that config, side by side
 It differs from the Jacobi iterator in the order the models run, not in what they exchange:
 
 - The models solve in turn, in the control process, Magic HSM, then electricity, then gas
-  (`GS_ORDER`), so gas sees that iteration's capacity and burn.
+  (`GS_CIRCUIT`), so gas sees that iteration's capacity and burn. As in Jacobi, `GaussSeidelIterator.run(...,
+  circuit=...)` overrides the circuit, and can place other models.
 - As in Jacobi, the models are built once and held. Each iteration applies the inbound packages
   to the built models with `update_model` and re-solves them with
   `IterativeSequencer.solve_iteration`, and each model keeps its solver between solves. Magic HSM
@@ -347,3 +348,11 @@ Routing needs no changes, because it goes by each package's `receivers`.
 
 The files must pass rules 1 and 2. `CrosswalkSet.for_models` loads the pair whenever both models
 run.
+
+### Testing the Iterators
+
+Both loops are tested on the *magic network* (`tests/integrator/magic_network.py`): two or three
+one-equation models that exchange scalars, need no input files, and converge to an answer known in
+advance. A test can script any model's solve to fail, end in `PENALTY`, or raise. The models share
+one sequencer base class. Their `ModelType` names (`MAGIC_DEMAND`, `MAGIC_PRICE`, `MAGIC_SUPPLY`)
+are registered only while a test runs, so a run config that selects one is rejected.

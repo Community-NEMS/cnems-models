@@ -199,7 +199,12 @@ class JacobiIterator(IterativeSequencer[JacobiConfig]):
         with ExitStack() as stack:
             workers = {
                 model: stack.enter_context(
-                    ModelWorker(model, exchange, common_config.output_folder / f'{model.value}.log')
+                    ModelWorker(
+                        model,
+                        REGISTRY[model].sequencer_class,
+                        exchange,
+                        common_config.output_folder / f'{model.value}.log',
+                    )
                 )
                 for model in run_circuit
             }

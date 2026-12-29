@@ -23,7 +23,7 @@ from cnems.common.models_modes import ModelType
 from cnems.common.update_package import ExchangeSpec
 from cnems.definitions import PROJECT_ROOT
 from cnems.integrator.model_worker import ModelWorker, build_step, postprocess_step, update_step
-from cnems.models.magic.magic_model import MagicConfig
+from cnems.models.magic.magic_model import MagicConfig, MagicSequencer
 
 
 def probe(sequencer: Any) -> tuple[int, int]:
@@ -44,7 +44,9 @@ def explode(sequencer: Any) -> None:
 @pytest.fixture
 def worker(tmp_path: Path) -> Any:
     """A magic-model worker logging to ``tmp_path``, closed after the test."""
-    with ModelWorker(ModelType.MAGIC, ExchangeSpec.empty(), tmp_path / 'magic.log') as w:
+    with ModelWorker(
+        ModelType.MAGIC, MagicSequencer, ExchangeSpec.empty(), tmp_path / 'magic.log'
+    ) as w:
         yield w
 
 

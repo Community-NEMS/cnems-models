@@ -10,8 +10,6 @@ Tests for Magic HSM, the test model for the coupling with C-NGMM.  They are kept
 iterator tests so that they can be removed with the model.
 """
 
-import logging
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -19,7 +17,6 @@ from pyomo.environ import value
 
 from cnems.common.common_config import parse_config_file
 from cnems.common.iterative_sequencer import RunStatus
-from cnems.common.log_setup import _retire_previous_setup
 from cnems.common.update_package import (
     HSM_CAPACITY_VALUE,
     NG_HUB_PRICE_VALUE,
@@ -31,16 +28,6 @@ from cnems.integrator.gauss_seidel.gs_iterator import GaussSeidelIterator
 from cnems.models.magic_hsm.magic_hsm_model import MagicHSMConfig
 from cnems.models.natural_gas.ng_config import NGConfig
 from cnems.models.natural_gas.sequencer import NGSequencer
-
-
-@pytest.fixture
-def restore_logging() -> Iterator[None]:
-    """Undo the run's root logging setup, so later tests in this worker do not log through it."""
-    root = logging.getLogger()
-    level = root.level
-    yield
-    _retire_previous_setup()
-    root.setLevel(level)
 
 
 @pytest.mark.usefixtures('restore_logging')

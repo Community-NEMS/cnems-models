@@ -67,7 +67,7 @@ ALLOW_TERMINATION: frozenset[IterationStatus] = frozenset(
 
 @dataclass
 class IterationResult:
-    """One model's worth of finished work for a single iteration, returned from a pool worker.
+    """One model's worth of finished work for a single iteration, returned from a worker process.
 
     Must stay picklable -- workers are spawned, so every field crosses a process boundary.
 

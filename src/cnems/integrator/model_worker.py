@@ -32,7 +32,6 @@ from cnems.common.log_setup import _scenario_log
 from cnems.common.model_sequencer import IterationResult, ModelSequencer
 from cnems.common.models_modes import ModelType
 from cnems.common.update_package import ExchangeSpec, UpdatePackage
-from cnems.models.registry import REGISTRY
 
 logger = logging.getLogger(__name__)
 
@@ -46,13 +45,20 @@ _MODEL_TYPE: ModelType | None = None
 _LOG_FILE: Path | None = None
 
 
-def _install(model_type: ModelType, exchange: ExchangeSpec, log_file: Path) -> None:
+def _install(
+    model_type: ModelType,
+    sequencer_class: type[ModelSequencer[Any, Any, Any]],
+    exchange: ExchangeSpec,
+    log_file: Path,
+) -> None:
     """Create the worker's sequencer; the executor's initializer, run once per worker process.
 
     Parameters
     ----------
     model_type : ModelType
-        Selects the sequencer class in :data:`REGISTRY`.
+        The model the worker runs, named in its log.
+    sequencer_class : type of ModelSequencer
+        Created with ``exchange``.
     exchange : ExchangeSpec
         The run's exchanges and crosswalks, handed to the sequencer.
     log_file : Path
@@ -62,7 +68,7 @@ def _install(model_type: ModelType, exchange: ExchangeSpec, log_file: Path) -> N
     _MODEL_TYPE, _LOG_FILE = model_type, log_file
     with _scenario_log(log_file):
         try:
-            _SEQUENCER = REGISTRY[model_type].sequencer_class(exchange)
+            _SEQUENCER = sequencer_class(exchange)
         except Exception:
             logger.exception('%s worker failed to start; the run will stop', model_type.value)
             raise
@@ -164,13 +170,21 @@ class ModelWorker:
     ----------
     model_type : ModelType
         The model the worker runs.
+    sequencer_class : type of ModelSequencer
+        The model's sequencer.  Pickled by name, so it must be importable in the worker process.
     exchange : ExchangeSpec
         The run's exchanges and crosswalks.
     log_file : Path
         The model's log; its folder must exist.
     """
 
-    def __init__(self, model_type: ModelType, exchange: ExchangeSpec, log_file: Path) -> None:
+    def __init__(
+        self,
+        model_type: ModelType,
+        sequencer_class: type[ModelSequencer[Any, Any, Any]],
+        exchange: ExchangeSpec,
+        log_file: Path,
+    ) -> None:
         """Start the worker process, which creates the sequencer as it starts."""
         # dev note:  a single-worker pool is the simplest way to pin a model to one process.  If
         #            the loop later needs per-call timeouts, restarting a dead worker, or progress
@@ -184,7 +198,7 @@ class ModelWorker:
             max_workers=1,
             mp_context=get_context('spawn'),
             initializer=_install,
-            initargs=(model_type, exchange, log_file),
+            initargs=(model_type, sequencer_class, exchange, log_file),
         )
 
     def submit(self, fn: Callable[..., Any], *args: Any) -> Future:

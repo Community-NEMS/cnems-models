@@ -105,5 +105,5 @@ def test_myopic_capacity_carry(tmp_path: Path) -> None:
     for (region, tech, step), mw in carry.items():
         for year in last.included_analysis_years:
             key = (region, tech, step, year)
-            expected = max(before.get(key, 0.0) + mw, 0.0)
-            assert after.get(key, 0.0) == pytest.approx(expected), key
+            expected = before.get(key, 0.0) + mw
+            assert after.get(key, 0.0) == pytest.approx(expected, abs=1e-3), key

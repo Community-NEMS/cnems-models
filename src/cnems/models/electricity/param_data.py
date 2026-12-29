@@ -46,6 +46,9 @@ from cnems.models.electricity.rps import (
 
 logger = logging.getLogger(__name__)
 
+CAPACITY_TOL = 1e-3
+"""MW; capacity differences within this are solver or averaging noise."""
+
 
 class ParamFrames(TypedDict, total=False):
     """Keys of ``ParamData.param_frames``.  All are populated by ``ParamData.__init__``.
@@ -102,6 +105,10 @@ class ParamDicts(TypedDict, total=False):
     rps_min_share: dict[RPSKey, float]
     """BTM minimum share of the region key's annual load"""
 
+    # derived from available_capacity (capacity_expansion only), keyed (region, tech, step, year)
+    locked_capacity: dict[tuple[str, str, int, int], float]
+    """existing MW with a planned retirement, which the model may not retire"""
+
 
 class ParamData:
     """Reads and shapes the electricity model's parameter data from the raw input files.
@@ -149,9 +156,11 @@ class ParamData:
         self.model_sets = model_sets
 
         # load all of the param data using a filter.  The year filter takes every year in the
-        # year map so that aggregation (if on) averages over all the years each summary year covers
+        # run's year map so that aggregation (if on) averages over all the years each summary year
+        # covers, and planned retirements after a myopic window are seen.  aggregate_time() drops
+        # the years outside the window.
         param_filter = FilterPackage(
-            region_filter=elec_config.region_filter, year_filter=list(model_sets.year_map)
+            region_filter=elec_config.region_filter, year_filter=list(model_sets.run_year_map)
         )
         param_data = load_param_data(input_dir=elec_config.input_path, param_filter=param_filter)
         logger.info('Read in %d parameter elements', len(param_data))
@@ -175,6 +184,10 @@ class ParamData:
             # swap the season-name references for the model's Season objects
             if 'season' in df.columns:
                 df = ParamData._convert_seasons(df, season_lut, name)
+            if name == 'available_capacity' and elec_config.capacity_expansion:
+                self.param_dicts['locked_capacity'] = ParamData.find_locked_capacity(
+                    df, model_sets.run_year_map
+                )
             # aggregate the time in the dataframe
             df = self.aggregate_time(df, name)
             if name == 'capacity_factor_seasonal':
@@ -232,6 +245,18 @@ class ParamData:
                 carried_myopic_capacity,
                 years=sorted(set(model_sets.year_map.values())),
             )
+        # locked_capacity was found from the input data over the whole run:  keep only the window's
+        # years, and cap it at the existing MW, since solver noise in the carried capacity could
+        # otherwise leave locked slightly above existing and make a retirement limit negative
+        if elec_config.capacity_expansion:
+            # at this point in execution, the existing capacity has been augmented with
+            # solver-based carried capacity and some numerical error.
+            existing = self.existing_capacity()
+            self.param_dicts['locked_capacity'] = {
+                key: min(mw, existing[key])
+                for key, mw in self.param_dicts['locked_capacity'].items()
+                if key in existing
+            }
 
         # use the available capacity and buildable capacity (cap cost)
         # to populate other sets in ModelSets
@@ -353,12 +378,57 @@ class ParamData:
         return baseline, cost
 
     @staticmethod
+    def find_locked_capacity(
+        available_capacity: DataFrame, run_year_map: Mapping[int, int]
+    ) -> dict[tuple[str, str, int, int], float]:
+        """Find the existing capacity that has a planned retirement in a later model year.
+
+        The model may not retire this capacity, so a planned retirement and a model retirement are
+        never the same MW.  In each model year it is the existing capacity above the lowest level
+        still to come in the run--including capacity ahead of any current myopic window.
+
+        Parameters
+        ----------
+        available_capacity : DataFrame
+            Columns (region, tech, step, year, MW), by calendar year, before aggregation.
+        run_year_map : Mapping[int, int]
+            Every calendar year of the run -> its model year.
+
+        Returns
+        -------
+        dict[tuple[str, str, int, int], float]
+            (region, tech, step, model year) -> MW; only where positive.
+        """
+        if available_capacity.empty:
+            return {}
+        # we send in the full run's year map here so as not to filter down to the window...
+        year_map_df = DataFrame(run_year_map.items(), columns=['year', 'Map_year'])
+        averaged = avg_by_group(available_capacity, 'year', year_map_df, 'available_capacity')
+        location = ['region', 'tech', 'step']
+        # a model year with no row has no capacity
+        existing = (
+            averaged.set_index([*location, 'year'])
+            .iloc[:, 0]
+            .unstack('year', fill_value=0)
+            .reindex(columns=sorted(set(run_year_map.values())), fill_value=0.0)
+        )
+        lowest_to_come = existing.iloc[:, ::-1].cummin(axis=1).iloc[:, ::-1]
+        locked = (existing - lowest_to_come).stack()
+        return cast(
+            dict[tuple[str, str, int, int], float],
+            {key: mw for key, mw in locked.items() if mw > CAPACITY_TOL},
+        )
+
+    @staticmethod
     def add_carried_capacity(
         available_capacity: DataFrame,
         carried: Mapping[tuple[str, str, int], float],
         years: Iterable[int],
     ) -> DataFrame:
-        """Add carried capacity to ``available_capacity`` in each of ``years``, floored at 0.
+        """Add carried capacity to ``available_capacity`` in each of ``years``.
+
+        The sum cannot be negative, since the model never retires capacity that has a planned
+        retirement (see :meth:`find_locked_capacity`).
 
         Parameters
         ----------
@@ -374,6 +444,11 @@ class ParamData:
         DataFrame
             The sum, in the same layout.  A location absent from ``available_capacity`` gains rows
             only where its sum is positive.
+
+        Raises
+        ------
+        ValueError
+            If a sum is negative by more than ``CAPACITY_TOL``.
         """
         column = available_capacity.columns[0]
         years = list(years)
@@ -383,16 +458,15 @@ class ParamData:
         )
         carry.index = carry.index.set_names(available_capacity.index.names)
         total = available_capacity[column].add(carry, fill_value=0.0)
-        # TODO:  track existing-capacity retirements better than clipping; a window cannot see a
-        #        later drop in the data's available capacity below what it has already retired
-        if (shortfall := -total[total < 0].sum()) > 0:
-            logger.warning(
-                'Carried myopic capacity drives available capacity negative in %d (region, tech, '
-                'step, year) entries; clipped to 0, dropping %.4g MW',
-                (total < 0).sum(),
-                shortfall,
+        negative = total[total < -CAPACITY_TOL]
+        if not negative.empty:
+            msg = (
+                f'Carried myopic capacity drives available capacity negative in {len(negative)} '
+                f'(region, tech, step, year) entries; first few: {negative.head(3).to_dict()}'
             )
-        total = total.clip(lower=0.0)
+            logger.error(msg)
+            raise ValueError(msg)
+        total = total.clip(lower=0.0)  # solver noise only
         # keep every original row, but add a new location only where it holds capacity
         total = total[total.index.isin(available_capacity.index) | (total > 0)]
         return total.to_frame(column).sort_index()
@@ -509,6 +583,9 @@ class ParamData:
 
     def aggregate_time(self, df: DataFrame, name: str) -> DataFrame:
         """Aggregate a time-based dataframe at yearly and hourly levels.
+
+        This function has the additional feature (used in myopic execution) of trimming excess
+        years from the data that are not represented in the window's ``year_map_df``
 
         Parameters
         ----------

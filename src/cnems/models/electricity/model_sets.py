@@ -299,6 +299,9 @@ class ModelSets:
                 f'({max(self.year_map)})'
             )
 
+        # every calendar year of the run -> its model year; not trimmed to a myopic window
+        self.run_year_map: dict[int, int] = dict(self.year_map)
+
         # a myopic window keeps only its own years.  The discount base year and horizon end year
         # stay the run's first and last modelling years (checked above, on the full map), so every
         # window discounts to the same year and costs its loans over the same horizon

@@ -151,6 +151,13 @@ year-over-year effect carry into later windows: for electricity, capacity built 
 Dispatch in a given hour is recorded but doesn't carry. Natural gas carries nothing, since no
 part of that model links one year to the next.
 
+For electricity, the capacity built less the capacity retired in earlier windows is added to the
+existing capacity of the input data. The model can't retire existing capacity that the input data
+retires later in the run, even after the window's last year, so nothing is retired twice and the
+sum is never negative. A window therefore knows of planned retirements beyond its view, but only
+through that limit. See *Capacity Expansion* in the
+[electricity model page](../models/electricity.md).
+
 The ledger follows one rule: before each window, drop every year at or after the window's base
 year. What is left is fixed history, and the model applies it when it loads the window. That one
 rule covers all three ways a window can start:

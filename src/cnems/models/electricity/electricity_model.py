@@ -531,6 +531,15 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
             initialize=all_frames['available_capacity'],
             within=pyo.NonNegativeReals,
         )
+        if elec_config.capacity_expansion:
+            # sparse:  only where existing capacity has a planned retirement
+            self.locked_capacity = pyo.Param(
+                self.region_analyze,
+                self.tech_step,
+                self.year,
+                initialize=all_dicts['locked_capacity'],
+                within=pyo.NonNegativeReals,
+            )
         # dev note:  a default of 0.0 is supplied because the indexing set is larger than the
         #            upper bound limit from the data
         self.capacity_factor_hourly = pyo.Param(
@@ -1574,6 +1583,7 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
                 """Retirement upper bound.
 
                 Capacity Retired <= Operating Capacity
+                                   - Locked Capacity (has a planned retirement)
                                    + New Builds Capacity
                                    - Retired Capacity.
 
@@ -1599,6 +1609,11 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
                     (
                         m.available_capacity[r, tech, step, y]  # noqa: SIM401
                         if (r, tech, step, y) in m.available_capacity
+                        else 0
+                    )
+                    - (
+                        m.locked_capacity[r, tech, step, y]  # noqa: SIM401
+                        if (r, tech, step, y) in m.locked_capacity
                         else 0
                     )
                     + (

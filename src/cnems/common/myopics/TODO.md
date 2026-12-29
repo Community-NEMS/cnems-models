@@ -13,8 +13,8 @@ Deferred items and `TODO` comments from the first myopic build-out (commits `97b
    them in step as items 5-7, 9 and 13 land.  The electricity page moved to item 14.
 3. ~~**Tests beyond the smoke tests.**~~ Done:  reversion and the first-year backstop,
    `unmet_load_reversion` on a PENALTY solve, `CommonConfig.check_myopic`, the ledger's checks,
-   and myopic without expansion against perfect foresight.  The `MyopicConfig` step/view check,
-   `add_carried_capacity` clipping and the status viewer's checks are left untested (low risk).
+   and myopic without expansion against perfect foresight.  The `MyopicConfig` step/view check and
+   the status viewer's checks are left untested (low risk).
 4. ~~**Cost accounting across windows.**~~ Done: loan payments are costed through the run's
    `CommonConfig.horizon_end_year`, fixed for every window like `discount_base_year`, rather than
    the window's last year.  Reporting the costs across windows moved to item 13.
@@ -56,7 +56,7 @@ Deferred items and `TODO` comments from the first myopic build-out (commits `97b
 14. **Electricity myopic docs.**  `docs/models/electricity_myopic.md` is an "In Work" placeholder.
     Write it:  the settings (learning, capacity expansion), the window's years and fixed $y_0$ /
     $y_e$, the carry (capacity, and the learning-curve rebase), and its limits.
-15. **Build/retire accounting.**  The carry nets builds against retirements by (region, tech,
-    step), clipping a negative net to 0 (TODO in `ParamData.add_carried_capacity`) and silently
-    taking early retirements out of new builds at the same location.  Vintage the capacity and
-    keep builds and retirements of existing capacity in distinct tables.
+15. ~~**Build/retire accounting.**~~ Done:  capacity with a planned retirement is locked
+    (`ParamData.find_locked_capacity`), so model and planned retirements never overlap and the net
+    carry is exact.  Left for later:  letting the model retire locked capacity ahead of its date,
+    and telling apart planned builds and retirements within one aggregated year.

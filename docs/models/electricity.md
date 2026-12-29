@@ -117,6 +117,7 @@ in reserve times $HW_h$, not energy delivered. Capacities and line limits are in
 | $N$                               | num_hr_day               | $\mathbb{I}$     | Number of representative hours in a representative day                                       | unitless                   |
 | $LOAD_{r,y,h}$                    | elec_load                | $\mathbb{R}^+_0$ | Electricity demand                                                                           | MWh                        |
 | $CAP^{exist}_{r,t,s,y}$           | available_capacity       | $\mathbb{R}^+_0$ | Existing capacity (prescribed or initial)                                                    | MW                         |
+| $CAP^{lock}_{r,t,s,y}$            | locked_capacity          | $\mathbb{R}^+_0$ | Existing capacity with a planned retirement in a later solved year; 0 where absent. Only created if capacity_expansion is True | MW                         |
 | $SPR_{r,t,s,y,seas}$              | generation_cost          | $\mathbb{R}^+_0$ | Fuel + variable O&M price                                                                    | USD/MWh                    |
 | $NGADJ_{r,t,s,y,seas}$            | ng_fuel_adj              | $\mathbb{R}$     | Gas fuel-cost adjustment for each technology in $T^{gas}$, set by the natural gas coupling; zero in a standalone run, and taken as zero for other technologies in (2) | USD/MWh                    |
 | $CF^{hr}_{r,t,s,h}$               | capacity_factor_hourly   | $\mathbb{R}^+_0$ | Hourly capacity factor of the intermittent technologies; the same in every year, and 0 where no profile is given | fraction                   |
@@ -509,9 +510,20 @@ minus all retirements in solved years up to and including $y$. A change placed i
 of year $y$; with year aggregation it also counts for every calendar year that $y$ stands for, and $CAP^{exist}$ is then
 the average over those years. Builds are possible only for the technology and step pairs marked buildable in
 `tech_build.csv`, and retirements only for those marked retirable in `tech_retire.csv`. The retirement bound (20) limits
-retirements in year $y$ to the existing capacity of year $y$, plus builds in earlier solved years, minus retirements in
-earlier solved years. With `capacity_expansion` false, (19) fixes total capacity at $CAP^{exist}$. The input data does
+retirements in year $y$ to the existing capacity of year $y$ that has no planned retirement, plus builds in earlier
+solved years, minus retirements in earlier solved years. With `capacity_expansion` false, (19) fixes total capacity at $CAP^{exist}$. The input data does
 not record whether $CAP^{exist}$ describes the start or the end of a year.
+
+A drop in the input $CAP^{exist}$ from one solved year to a later one is a planned retirement. The capacity that will
+drop is locked: the model can't retire it early, so the same MW are never retired by both the plan and the model.
+$CAP^{lock}$ is found from the input data over every solved year of the run:
+
+$$
+CAP^{lock}_{r,t,s,y} = CAP^{exist}_{r,t,s,y} - \min_{y' \in Y | y' \geq y}{CAP^{exist}_{r,t,s,y'}}
+$$
+
+Locked capacity need not run, but its fixed O&M is paid until its planned date. With year aggregation, planned builds and
+retirements at the same location within one solved year show only as their net.
 
 Total capacity balance:
 
@@ -528,7 +540,7 @@ Capacity retirement upper bound:
 
 $$
 \begin{aligned}
-\mathbf{CAP^{ret}}_{r,t,s,y} \leq &CAP^{exist}_{r,t,s,y} \\
+\mathbf{CAP^{ret}}_{r,t,s,y} \leq &CAP^{exist}_{r,t,s,y} - CAP^{lock}_{r,t,s,y} \\
 & (+ \sum_{y' \in Y | y' \lt y}{\mathbf{CAP^{new}}_{r,t,s,y'}} \quad \text{if } (t,s) \text{ is buildable}) \\
 &- \sum_{y' \in Y | y' \lt y}{\mathbf{CAP^{ret}}_{r,t,s,y'}} \\
 &\forall {r,t,s,y} \in \Theta_{ret} \\

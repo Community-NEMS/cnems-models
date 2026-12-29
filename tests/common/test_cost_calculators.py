@@ -92,12 +92,17 @@ LOAN_PAYMENT_CASES = [
 
 
 def _loan_cost(p_e: int, min_loan_payments: int, discount_rate: float | None) -> float:
-    """``loan_cost`` on the default loan built at ``VINTAGE``, discounted to ``P_0``."""
+    """
+    ``loan_cost`` on the default loan built at ``VINTAGE``, discounted to ``P_0``.
+
+    The tech life equals the loan life, so the payments counted are the loan's own.
+    """
     return loan_cost(
         capacity=CAPACITY,
         capacity_cost=CAPACITY_COST,
         loan_rate=CFG.loan_rate,
         loan_lifetime=LOAN_LIFE,
+        tech_lifetime=LOAN_LIFE,
         min_loan_payments=min_loan_payments,
         p_0=P_0,
         p_e=p_e,
@@ -139,6 +144,7 @@ def test_loan_cost_worth_principal_at_loan_rate(rate: float) -> None:
         capacity_cost=CAPACITY_COST,
         loan_rate=rate,
         loan_lifetime=life,
+        tech_lifetime=life,
         min_loan_payments=1,
         p_0=VINTAGE,
         p_e=VINTAGE + life,
@@ -146,6 +152,76 @@ def test_loan_cost_worth_principal_at_loan_rate(rate: float) -> None:
         vintage=VINTAGE,
     )
     assert result == pytest.approx(CAPACITY * CAPACITY_COST)
+
+
+# (tech_lifetime, p_e, min_loan_payments, expected payment count), for a 20-year loan
+REAMORTIZED_CASES = [
+    pytest.param(40, VINTAGE + 2, 1, 3, id='life_exceeds_loan'),
+    pytest.param(40, VINTAGE + 24, 1, 25, id='payments_outlast_loan'),
+    pytest.param(10, VINTAGE + 2, 1, 3, id='loan_exceeds_life'),
+    pytest.param(10, VINTAGE + 50, 1, 10, id='capped_by_tech_life'),
+    pytest.param(40, VINTAGE, 25, 25, id='minimum_exceeds_loan'),
+    pytest.param(10, VINTAGE, 25, 10, id='minimum_capped_by_tech_life'),
+]
+
+
+@pytest.mark.parametrize('discount_rate', [None, 0.0, 0.03])
+@pytest.mark.parametrize(
+    ('tech_lifetime', 'p_e', 'min_loan_payments', 'payments'), REAMORTIZED_CASES
+)
+def test_loan_cost_reamortized(
+    tech_lifetime: int, p_e: int, min_loan_payments: int, payments: int, discount_rate: float | None
+) -> None:
+    """The loan's value is spread over the tech life, and only the counted share is charged."""
+    loan_rate, loan_life = 0.05, 20
+    d = discount_rate or 0.0
+    loan_payment = CAPACITY * CAPACITY_COST * loan_rate / (1 - (1 + loan_rate) ** -loan_life)
+
+    def unit_pv(count: int) -> float:
+        """Value at the start of the vintage of 1 paid at the end of each of ``count`` years."""
+        return sum((1 + d) ** -k for k in range(1, count + 1))
+
+    share = unit_pv(payments) / unit_pv(tech_lifetime)
+    expected = loan_payment * unit_pv(loan_life) * share * (1 + d) ** -(VINTAGE - P_0)
+
+    result = loan_cost(
+        capacity=CAPACITY,
+        capacity_cost=CAPACITY_COST,
+        loan_rate=loan_rate,
+        loan_lifetime=loan_life,
+        tech_lifetime=tech_lifetime,
+        min_loan_payments=min_loan_payments,
+        p_0=P_0,
+        p_e=p_e,
+        discount_rate=discount_rate,
+        vintage=VINTAGE,
+    )
+    assert result == pytest.approx(expected)
+
+
+@pytest.mark.parametrize(('tech_lifetime', 'expected'), [(20, 137_324), (80, 67_648)])
+def test_loan_cost_worked_example(tech_lifetime: int, expected: float) -> None:
+    """A late build matches the worked end-of-horizon comparison posted in issue #109."""
+    result = loan_cost(
+        capacity=1.0,
+        capacity_cost=1_000_000.0,
+        loan_rate=0.05,
+        loan_lifetime=20,
+        tech_lifetime=tech_lifetime,
+        min_loan_payments=1,
+        p_0=2025,
+        p_e=2044,
+        discount_rate=0.03,
+        vintage=2042,
+    )
+    assert result == pytest.approx(expected, abs=1.0)
+
+
+@pytest.mark.parametrize('tech_lifetime', [0, -1])
+def test_loan_cost_rejects_nonpositive_tech_lifetime(tech_lifetime: int) -> None:
+    """``tech_lifetime`` must be at least 1."""
+    with pytest.raises(ValueError, match='tech_lifetime'):
+        loan_cost(1.0, 1.0, 0.05, 20, tech_lifetime, 1, P_0, VINTAGE, 0.03, VINTAGE)
 
 
 # fixed_or_variable_cost is deprecated (not currently used); its tests are kept but skipped

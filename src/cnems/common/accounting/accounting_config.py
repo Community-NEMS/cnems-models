@@ -21,6 +21,7 @@ class AccountingConfig(BaseModel):
     currency_base_year: int
     default_loan_life: int
     default_tech_life: int
+    lifetime_amortization_cap: int
     loan_rate: float
     min_loan_payments: int
     discount_rate: float
@@ -47,6 +48,14 @@ class AccountingConfig(BaseModel):
         """Validate that a technical life is positive integer."""
         if v <= 0:
             raise ValueError('default_tech_life must be greater than 0.')
+        return v
+
+    @field_validator('lifetime_amortization_cap')
+    @classmethod
+    def lifetime_amortization_cap_validator(cls, v: int) -> int:
+        """Validate that the amortization cap is positive integer."""
+        if v <= 0:
+            raise ValueError('lifetime_amortization_cap must be greater than 0.')
         return v
 
     @field_validator('loan_rate')
@@ -83,11 +92,28 @@ class AccountingConfig(BaseModel):
             raise ValueError('min_loan_payments must be greater than 0.')
         return v
 
+    def amortization_life(self, tech_life: int) -> int:
+        """
+        Years a build's cost is amortized over: its tech life, up to the cap.
+
+        Parameters
+        ----------
+        tech_life : int
+            Life of the technology, in years.
+
+        Returns
+        -------
+        int
+            The lesser of ``tech_life`` and ``lifetime_amortization_cap``.
+        """
+        return min(tech_life, self.lifetime_amortization_cap)
+
 
 DEFAULT_ACCOUNTING_CONFIG = AccountingConfig(
     currency_base_year=2025,
     default_loan_life=30,
     default_tech_life=30,
+    lifetime_amortization_cap=30,
     loan_rate=0.05,
     min_loan_payments=1,
     discount_rate=0.03,

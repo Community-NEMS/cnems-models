@@ -29,6 +29,11 @@ the unmaintained Model Runner).
 - [Integrated Runs](run_modes/integrated.md): models are solved together with Jacobi iteration
   and exchange results through update packages.
 
+## Cost Accounting
+
+- [Cost Accounting](accounting.md): how costs are discounted, and how the capital cost of a build
+  is spread over the years it serves.
+
 ## Models
 
 - [Electricity](models/electricity.md) — capacity expansion and dispatch, with

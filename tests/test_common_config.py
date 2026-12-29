@@ -196,6 +196,7 @@ CUSTOM_ACCOUNTING = {
     'currency_base_year': 2030,
     'default_loan_life': 15,
     'default_tech_life': 25,
+    'lifetime_amortization_cap': 35,
     'loan_rate': 0.07,
     'min_loan_payments': 3,
     'discount_rate': 0.04,
@@ -226,6 +227,7 @@ def test_accounting_overrides_defaults(config_kwargs):
     [
         pytest.param({'loan_rate': 5}, id='percent_loan_rate'),
         pytest.param({'min_loan_payments': 0}, id='zero_min_payments'),
+        pytest.param({'lifetime_amortization_cap': 0}, id='zero_amortization_cap'),
         pytest.param({'discount_rate': None}, id='missing_value'),
         pytest.param({'discount_rate': -0.01}, id='negative_discount_rate'),
         pytest.param({'loan_rate': -0.01}, id='negative_loan_rate'),
@@ -235,6 +237,13 @@ def test_accounting_invalid_values_raise(config_kwargs, override):
     """Nested ``AccountingConfig`` validation runs when ``CommonConfig`` is built."""
     with pytest.raises(ValidationError):
         CommonConfig(**config_kwargs, accounting={**CUSTOM_ACCOUNTING, **override})
+
+
+@pytest.mark.parametrize(('tech_life', 'expected'), [(39, 39), (40, 40), (80, 40)])
+def test_amortization_life_is_capped(tech_life, expected):
+    """A tech life is used as given up to ``lifetime_amortization_cap``."""
+    accounting = DEFAULT_ACCOUNTING_CONFIG.model_copy(update={'lifetime_amortization_cap': 40})
+    assert accounting.amortization_life(tech_life) == expected
 
 
 @pytest.mark.parametrize('rate_field', ['discount_rate', 'loan_rate'])

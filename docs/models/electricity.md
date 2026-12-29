@@ -150,7 +150,9 @@ in reserve times $HW_h$, not energy delivered. Capacities and line limits are in
 | $CAPC0_{r,t,s}$                   | capital_cost_initial     | $\mathbb{R}^+_0$ | Initial cost to build capacity, scaled by the learning multiplier in the learning modes      | USD/MW                     |
 | $i_L$                             | accounting.loan_rate          | $[0, 0.5]$       | Real interest rate on the loans that finance builds                                          | fraction/yr                |
 | $N_L$                             | accounting.default_loan_life  | $\mathbb{I}^+$   | Loan term                                                                                    | years                      |
-| $n_{min}$                         | accounting.min_loan_payments  | $\mathbb{I}^+$   | Fewest loan payments counted when the horizon ends sooner                                    | payments                   |
+| $N_T$                             | accounting.default_tech_life  | $\mathbb{I}^+$   | Technology life; one value for every technology                                              | years                      |
+| $N_{cap}$                         | accounting.lifetime_amortization_cap | $\mathbb{I}^+$ | Most years a build's cost is amortized over                                             | years                      |
+| $n_{min}$                         | accounting.min_loan_payments  | $\mathbb{I}^+$   | Fewest re-amortized payments counted when the horizon ends sooner                            | payments                   |
 | $d$                               | accounting.discount_rate      | $[0, 0.5]$       | Real discount rate                                                                           | fraction/yr                |
 | $y_0$                             | discount_base_year            | $\mathbb{I}$     | First calendar year represented (`aggregate_start_year`, or the first summary year); costs are discounted to its start | year                       |
 | $LR_t$                            | learning_rate            | $\mathbb{R}^+_0$ | Learning curve exponent                                                                      | unitless                   |
@@ -236,24 +238,26 @@ Capacity expansion cost, (4a) when `expansion_learning_type` is `nonlinear` and 
 `disabled`. It applies only when `capacity_expansion` is true; otherwise $C_{exp} = 0$.
 
 Builds are financed by a loan. Each build's overnight cost $C$ is charged as its discounted loan cost
-$DLC_y(C)$: the sum of the level payments on a loan of $C$ starting in the year $v_y$, counted through the last
-model year $y_e$ (but at least $n_{min}$, and at most the loan term), each discounted to the start of the
-first calendar year represented, $y_0$. A build in
-representative year $y$ serves every calendar year $y$ stands for, so its loan starts in the first of them,
-$v_y = y - WY_y + 1$; without year aggregation $WY_y = 1$ and $v_y = y$:
+$DLC_y(C)$: the loan is valued as a whole at the start of the year it begins, $v_y$, and re-amortized over
+$N_A$ years, the technology life up to a cap. The payments through the last model year $y_e$ are counted
+(but at least $n_{min}$, and at most $N_A$) and discounted to the start of the first calendar year
+represented, $y_0$. [Cost Accounting](../accounting.md#capital-costs) explains the method step by step. A
+build in representative year $y$ serves every calendar year $y$ stands for, so its loan starts in the first
+of them, $v_y = y - WY_y + 1$; without year aggregation $WY_y = 1$ and $v_y = y$:
 
 $$
 \begin{aligned}
-DLC_y(C) &= C \times CRF(i_L, N_L) \times PVA(d, n_y) \times (1+d)^{-(v_y - y_0)} \\
+DLC_y(C) &= C \times CRF(i_L, N_L) \times PVA(d, N_L) \times CRF(d, N_A) \times PVA(d, n_y) \times (1+d)^{-(v_y - y_0)} \\
 v_y &= y - WY_y + 1 \\
-n_y &= \min\big(\max(y_e - v_y + 1,\ n_{min}),\ N_L\big) \\
+n_y &= \min\big(\max(y_e - v_y + 1,\ n_{min}),\ N_A\big), \qquad N_A = \min(N_T,\ N_{cap}) \\
 CRF(i, n) &= \frac{i (1+i)^n}{(1+i)^n - 1}, \qquad PVA(i, n) = \frac{(1+i)^n - 1}{i (1+i)^n}
 \end{aligned} \tag{4}
 $$
 
-$CRF$ turns the overnight cost into the annual loan payment and $PVA$ values $n_y$ end-of-year payments
-at the start of year $v_y$. $DLC$ is `loan_cost` in `src/cnems/common/accounting/cost_calculators.py`; its
-rates and loan terms come from `CommonConfig.accounting` (`[common.accounting]`, defaulting to
+$CRF(i, n)$ turns a value into $n$ level annual payments and $PVA(i, n)$ values $n$ end-of-year payments
+at the start of the first year; at a zero rate they are $1/n$ and $n$. $N_T$ affects only this cost; capacity
+is not retired at the end of it. $DLC$ is `loan_cost` in `src/cnems/common/accounting/cost_calculators.py`; its
+rates and lives come from `CommonConfig.accounting` (`[common.accounting]`, defaulting to
 `DEFAULT_ACCOUNTING_CONFIG`); `accounting.currency_base_year` is not used for discounting. Since $y_0$
 is the first year represented, $v_y \ge y_0$ for every build. Payments past $y_e$ are not counted
 unless $n_{min}$ requires them. Every calendar year from $v_y$ through $y_e$ is represented (gaps

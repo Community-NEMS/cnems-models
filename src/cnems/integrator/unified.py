@@ -15,11 +15,16 @@ electrical demand primary variable are:
  - new_load gleaned from cycle[n+1] results -> solve cycle[n+2]
  - elec_pices gleaned from cycle[n+2]
 
+
+ NOTE:  THIS MODULE IS LEGACY AND CURRENTLY NOT SUPPORTED.  IT IS TEMPORARILY RETAINED
+        AS A REFERENCE ONLY.
+
 """
 
 # Import packages
 from collections import defaultdict, deque
 from logging import getLogger
+from warnings import deprecated
 
 import pyomo.environ as pyo
 
@@ -58,6 +63,7 @@ from cnems.models.residential.scripts.residential import residentialModule
 logger = getLogger(__name__)
 
 
+@deprecated('unsupported old code.  For reference only now.')
 def run_unified(settings: Config_settings):
     """Runs unified solve method based on.
 

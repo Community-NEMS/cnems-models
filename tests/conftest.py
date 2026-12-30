@@ -24,13 +24,18 @@ def redirect_run_output(tmp_path, monkeypatch):
     output root: a solving test that postprocesses would otherwise write its results into the
     same ``output/<scenario>/`` directory a production run uses, mixing test artifacts with real
     results. Patching the parse (rather than a fixture) covers the tests that call
-    :meth:`CommonConfig.from_toml` directly as well as those that take the config fixtures.
+    :meth:`CommonConfig.from_toml` directly as well as those that take the config fixtures.  A
+    ``database_path`` resolved under the repo's output root follows the redirect.
     """
     original = CommonConfig.from_toml
 
     def from_toml(cls, path: Path) -> tuple[CommonConfig, dict]:
         config, remainder = original(path)
-        config.output_path = tmp_path / 'output'
+        repo_output, config.output_path = config.output_path, tmp_path / 'output'
+        if config.database_path.is_relative_to(repo_output):
+            config.database_path = config.output_path / config.database_path.relative_to(
+                repo_output
+            )
         return config, remainder
 
     monkeypatch.setattr(CommonConfig, 'from_toml', classmethod(from_toml))

@@ -20,7 +20,6 @@ from typing import Any
 from rich.console import Console
 
 from cnems.common.common_config import CommonConfig, ModelConfig
-from cnems.common.iterative_sequencer import IterativeSequencer, RunStatus
 from cnems.common.log_setup import _scenario_log, setup_control_loop_logging
 from cnems.common.model_sequencer import IterationResult
 from cnems.common.models_modes import ModelType, resolve_models_to_run
@@ -34,6 +33,7 @@ from cnems.integrator.bookeeping_utilities import (
 from cnems.integrator.config_sections import check_model_configs
 from cnems.integrator.convergence import ConvergenceTracker
 from cnems.integrator.iteration_monitor import IterationMonitor
+from cnems.integrator.iterative_sequencer import IterativeSequencer, RunStatus
 from cnems.integrator.jacobi.jacobi_config import (
     DEFAULT_JACOBI_CONFIG_PATH,
     JacobiConfig,

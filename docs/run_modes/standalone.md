@@ -19,8 +19,9 @@ built from, and exposes the same small set of steps for every model:
 | `get_outbound_updates` | Package results for other models (used only in integrated runs)              |
 
 The sequencer's one run function, `run`, is the standalone sequence of these steps. Every other
-run mode is a control block outside the sequencer that calls the steps itself: the standalone and
-RPS feasibility executors in `src/cnems/executors/`, and the iterators in `src/cnems/integrator/`.
+run mode is a control block outside the sequencer that calls the steps itself: the standalone,
+[standalone myopic](myopic.md) and RPS feasibility drivers in `src/cnems/drivers/`, and the
+iterators in `src/cnems/integrator/`.
 Each model's config section, config class and sequencer are listed once, in the model registry
 (`REGISTRY` in `src/cnems/models/registry.py`).
 
@@ -32,7 +33,7 @@ correctly on its own can also run in an integrated run.
 
 The electricity model is the reference case. `cnems.main` parses the run config with
 `parse_config_file`; when its `mode` is `standalone`, it hands off to `run_standalone`
-(`src/cnems/executors/standalone.py`), which claims a scenario output folder and sets up the run
+(`src/cnems/drivers/standalone.py`), which claims a scenario output folder and sets up the run
 log. It then builds the config of every model in `models_to_run` from the section the registry
 names (`[elec_config]` → `ElecConfig`); if any section is missing or invalid, it logs each problem
 and fails the run before any model runs. It then calls each model's `run`: `build_model` →
@@ -80,17 +81,17 @@ and validation) are a separate method, `ElectricitySequencer.load_data`, which r
 
 | Code | Outcome |
 |:-----|:--------|
-| 0 | Standalone `BEST`/`USABLE`, coupled `CONVERGED`, or `rps_feasibility` |
-| 1 | Solve `ERROR` or coupled `RunStatus.ERROR` |
+| 0 | Standalone `BEST`/`USABLE`, myopic with every accepted window `BEST`/`USABLE`, coupled `CONVERGED`, or `rps_feasibility` |
+| 1 | Solve `ERROR`, a myopic window that fails and cannot be reverted, or coupled `RunStatus.ERROR` |
 | 2 | Coupled `ITERATION_LIMIT` or `UNKNOWN` |
-| 3 | Standalone `PENALTY` (results still written) |
+| 3 | Standalone `PENALTY`, or a myopic run that accepted a `PENALTY` window (results still written) |
 
 Across multiple models or default configs, the most severe code wins (`1, 2, 3, 0`).
 
 ## RPS Feasibility Runs
 
-`mode = "rps_feasibility"` is a standalone run that stops before the build. Its executor,
-`run_rps_feasibility` (`src/cnems/executors/rps_feasibility.py`), sets up the scenario folder and run log as a standalone run does, then runs `ElectricitySequencer.load_data`
+`mode = "rps_feasibility"` is a standalone run that stops before the build. Its driver,
+`run_rps_feasibility` (`src/cnems/drivers/rps_feasibility.py`), sets up the scenario folder and run log as a standalone run does, then runs `ElectricitySequencer.load_data`
 with validation non-strict, writes `rps_feasibility.txt` to the scenario folder, and exits. No
 model is built or solved. It needs `electricity` in `models_to_run` and `rps_required = true`;
 other models are skipped. See

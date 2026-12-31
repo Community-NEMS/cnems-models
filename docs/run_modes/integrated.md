@@ -31,7 +31,6 @@ created. Every key is required, and an unknown key is an error:
 | `iteration_limit`        | The most iterations to run                                                 |
 | `epsilon`                | Convergence tolerance, a ratio in (0, 1]: the largest relative objective change that counts as stable |
 | `convergence_iterations` | How many consecutive stable iterations end the run                         |
-| `worker_processes`       | Size of the worker pool the models solve in                                |
 | `monitor_delta_mode`     | How the monitor shows objective changes: `absolute`/`percent`              |
 | `exchanges`              | The update packages the models exchange, by package class name             |
 
@@ -45,8 +44,8 @@ selected models (`CrosswalkSet` in `src/cnems/integrator/region_crosswalk.py`), 
 two files once: weights finite, non-negative and summing to 1 per source region, and the same
 links both ways.
 
-The spec is handed to each model's sequencer: in the `IterationCall` for Jacobi workers, at
-construction for Gauss-Seidel. Each writer builds only its model's share of the exchanges, so a
+The spec is handed to each model's sequencer at construction: in its worker process for Jacobi,
+in the control process for Gauss-Seidel. Each writer builds only its model's share of the exchanges, so a
 standalone run, or a model with nothing to send, writes nothing.
 
 Region filters are allowed only when the filtered regions are closed under the crosswalk: every
@@ -95,52 +94,66 @@ side by side, at the cost of results that take one iteration to reach the other 
 
 ```mermaid
 flowchart TD
-    S["Parse run config<br/>set up control-loop logging and a worker <code>Pool</code>"] --> I
-    I["Iteration k<br/>one <code>IterationCall</code> per model,<br/>carrying the packages routed to it"] --> P
-    subgraph P ["In parallel: Pool.map(driver, calls)"]
+    S["Parse run config<br/>set up control-loop logging and one <code>ModelWorker</code> per model"] --> B
+    B["Build each model once, in parallel<br/>(<code>build_step</code>, no packages)"] --> I
+    I["Iteration k<br/>submit <code>update_step</code> to each worker,<br/>with the packages routed to it"] --> P
+    subgraph P ["In parallel: one worker process per model"]
         direction LR
-        E["Electricity<br/>build + <code>solve_iteration</code>"]
-        N["Natural gas<br/>build + <code>solve_iteration</code>"]
-        M["Magic<br/>build + <code>solve_iteration</code>"]
-        H["Magic HSM<br/>build + <code>solve_iteration</code>"]
+        E["Electricity<br/>update + <code>solve_iteration</code>"]
+        N["Natural gas<br/>update + <code>solve_iteration</code>"]
+        M["Magic<br/>update + <code>solve_iteration</code>"]
+        H["Magic HSM<br/>update + <code>solve_iteration</code>"]
     end
     P --> R["Collect <code>IterationResult</code>s<br/>status, objective, outbound packages"]
     R --> V["Record objectives<br/>print the monitor block"]
     V --> U["<code>route_updates</code><br/>bin packages by receiver"]
     U --> C{"Terminating<br/>condition met?"}
     C -- no --> I
-    C -- yes --> Z["Return the run status<br/>and iteration results"]
+    C -- yes --> W["Each worker writes its model's results<br/>(<code>full_postprocess</code>, skipped after a failed solve)"]
+    W --> Z["Return the run status<br/>and iteration results"]
 ```
 
-Within one iteration, each worker (`driver`) looks up its model's sequencer in the model registry
-(`REGISTRY` in `src/cnems/models/registry.py`) and runs:
+Each model runs in its own worker process for the whole run, a `ModelWorker`
+(`src/cnems/integrator/model_worker.py`). The iterator looks the model's sequencer class up in the
+model registry (`REGISTRY` in `src/cnems/models/registry.py`) and passes it to the worker, which
+creates the sequencer when it starts and holds it between iterations; only configs, packages and results cross between processes. Before the first
+iteration, each worker builds its model once from its input files (`build_step`, no packages).
+Within one iteration, each worker runs `update_step` on its sequencer:
 
-1. `build_model(common_config, model_config, update_packages=...)`: load the model's inputs, then
-   apply the packages routed to it (see [Inter-model Communication](#inter-model-communication)),
-   then build.
+1. `update_model(update_packages)`: apply the packages routed to the model (see
+   [Inter-model Communication](#inter-model-communication)) to the built model.
 2. `solve_model()`: returns the model's `IterationStatus`.
 3. `get_objective_value()` and `get_outbound_updates()`: returned to the control process as an
    `IterationResult`.
 
 Steps 2 and 3 are `IterativeSequencer.solve_iteration(sequencer)`, the step every iteration
-scheme shares; a scheme that keeps its models calls it after `update_model` instead of
-rebuilding.
+scheme shares.
+
+`update_model` receives the full current set of packages for the model, each sender's latest
+accepted packages, not the change since the last call. It must leave the model as a build with
+those packages would: either update in place, writing values rather than increments so a
+resent package changes nothing, or rebuild from the configs the sequencer kept. Each sequencer
+picks; the loop treats every model alike.
 
 Things to know about the current loop:
 
 - **Iteration 1 starts with no packages**, so every model begins from its input files alone.
-- **Models are rebuilt every iteration.** A new model instance is built from the inputs plus the
-  latest packages each time. `update_model` can instead apply packages to a model that is already
-  built, writing the fuel cost change implied by the gas price to `ng_fuel_adj` and the gas burn
-  to the gas model's owned demand cells, but the Jacobi loop does not use it.
+- **Models are built once.** Each iteration updates the held model in place:  electricity writes
+  the fuel cost change implied by the gas price to `ng_fuel_adj`, the gas model writes the gas
+  burn to its owned demand cells, and MAGIC advances its sequence number. Each sequencer keeps
+  its solver between solves.
 - **Each model logs to its own file.** Like a standalone run, the control process claims a fresh
   `<output_path>/<scenario_name>` folder, suffixed `_1`, `_2`, ... if it is taken, so a rerun never
-  mixes with an earlier run's logs. Each worker writes a per-model log there
+  mixes with an earlier run's logs. Each model's worker writes a per-model log there
   (`electricity.log`, ...), and the control process writes `MAIN.log` and prints the iteration
   monitor to the console.
-- **No result files are written yet.** The workers don't call `full_postprocess`, so the scenario
-  folder ends up holding only `MAIN.log` and the per-model logs (`electricity.log`,
-  `natural_gas.log`, plus `magic.log` or `magic_hsm.log` when MAGIC or MAGIC_HSM runs).
+- **Results are written once, at the end.** After the last iteration, converged or not, each
+  worker calls its model's `full_postprocess` on the model it holds, all in parallel. A model
+  whose last solve failed writes nothing, and `MAIN.log` says so. Electricity writes to
+  `<scenario folder>/electricity/` and natural gas to `<scenario folder>/natural_gas/`; MAGIC and
+  MAGIC_HSM write no result files. The scenario folder also holds `MAIN.log` and the per-model
+  logs (`electricity.log`, `natural_gas.log`, plus `magic.log` or `magic_hsm.log` when MAGIC or
+  MAGIC_HSM runs).
 - **The run ends** when every model with an objective has changed by less than `epsilon`,
   relative to its previous objective, for `convergence_iterations` consecutive iterations, or when
   `iteration_limit` is reached (`ConvergenceTracker` in `src/cnems/integrator/convergence.py`). The relative
@@ -163,8 +176,8 @@ Things to know about the current loop:
 ## Gauss-Seidel Iteration (experimental)
 
 `GaussSeidelIterator` in `src/cnems/integrator/gauss_seidel/gs_iterator.py` is a second
-`IterativeSequencer`. It runs electricity with natural gas, Magic HSM with natural gas, or all three
-(`GS_RUNS`), through `cnems.main` with `[common]` mode `"integrated gs"`:
+`IterativeSequencer`. It runs any two or more of electricity, natural gas and Magic HSM, through
+`cnems.main` with `[common]` mode `"integrated gs"`:
 
 ```sh
 pixi shell
@@ -173,18 +186,19 @@ pixi run gs            # the same
 pixi run gs-compare    # Jacobi and Gauss-Seidel on that config, side by side
 ```
 
-It differs from the Jacobi iterator in how the models are run, not in what they exchange:
+It differs from the Jacobi iterator in the order the models run, not in what they exchange:
 
-- The models are built once and held. Each iteration applies the inbound packages to the
-  built models with `update_model` and re-solves them with
+- The models solve in turn, in the control process, Magic HSM, then electricity, then gas
+  (`GS_CIRCUIT`), so gas sees that iteration's capacity and burn. As in Jacobi, `GaussSeidelIterator.run(...,
+  circuit=...)` overrides the circuit, and can place other models.
+- As in Jacobi, the models are built once and held. Each iteration applies the inbound packages
+  to the built models with `update_model` and re-solves them with
   `IterativeSequencer.solve_iteration`, and each model keeps its solver between solves. Magic HSM
   has no solver; an update sets its held hub price.
-- The models solve in turn, Magic HSM, then electricity, then gas (`GS_ORDER`), so gas sees that
-  iteration's capacity and burn.
 - Region coverage is checked by the writers and readers, as for Jacobi (see *Exchanges and
   Region Crosswalks*). A run whose regions are not closed under the crosswalk fails on the first
   exchange.
-- Result files are written at the end for each model whose last solve did not fail.
+- As in Jacobi, result files are written at the end for each model whose last solve did not fail.
 
 Packages, the crosswalk, routing (`route_updates`), the stopping rule (`ConvergenceTracker`) and
 the monitor are the Jacobi iterator's. The rest of the per-iteration bookkeeping (the resend rule,
@@ -278,8 +292,11 @@ The packages exchanged today:
 | NG Prices        | `NGPricePackage`            | NG → Electricity  | Scales the supply price of gas-linked techs with the regional gas price             |
 | HSM Capacity     | `HSMSupplyCapacityPackage`  | Magic HSM → NG    | Sets Q0 by gas region and year; the supply curve is rebuilt                         |
 | Hub Price        | `NGHubPricePackage`         | NG → Magic HSM    | Sets the hub price that Magic HSM's capacity follows                                |
-| Elec Price Scaler | `ElectricityPriceScaler`   | Magic → Electricity | Mock: scales supply prices of named techs                                        |
-| NG Demand Scaler | `NGDemandScaler`            | Magic → NG        | Mock: scales all gas demand                                                        |
+| NG Demand Scaler | `NGDemandScaler`            | Magic → NG        | Mock: scales the gas demand of every sector no other model supplies                |
+
+`ElectricityPriceScaler` (Magic → Electricity, a mock that scales the supply prices of named
+techs) is not in the standard exchanges: it scales `generation_cost`, which is fixed once the
+model is built, so only a build can apply it.
 
 ### Watching the Exchange
 
@@ -340,3 +357,11 @@ Routing needs no changes, because it goes by each package's `receivers`.
 
 The files must pass rules 1 and 2. `CrosswalkSet.for_models` loads the pair whenever both models
 run.
+
+### Testing the Iterators
+
+Both loops are tested on the *magic network* (`tests/integrator/magic_network.py`): two or three
+one-equation models that exchange scalars, need no input files, and converge to an answer known in
+advance. A test can script any model's solve to fail, end in `PENALTY`, or raise. The models share
+one sequencer base class. Their `ModelType` names (`MAGIC_DEMAND`, `MAGIC_PRICE`, `MAGIC_SUPPLY`)
+are registered only while a test runs, so a run config that selects one is rejected.

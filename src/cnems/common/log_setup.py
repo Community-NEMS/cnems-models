@@ -118,8 +118,8 @@ def _scenario_log(log_file: Path) -> Iterator[None]:
     Attaches one file handler to each tree in :data:`_CAPTURED_LOGGERS` and detaches any
     console handler those trees already carry (pyomo installs one on stdout), then restores
     both, along with the trees' previous level and propagation, on the way out.  Scoping this to
-    the block is what keeps it simple: a pool worker reused for a different model starts clean
-    instead of inheriting the previous task's log file, and nothing is left behind for a host
+    the block is what keeps it simple: a worker process starts each call clean
+    instead of inheriting the previous call's log file, and nothing is left behind for a host
     application to trip over.  Output goes to the file only -- no console handler is installed.
 
     Parameters

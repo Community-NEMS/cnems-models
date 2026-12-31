@@ -581,6 +581,9 @@ class NGModel(ConcreteModel, IntegratedModel):
             ),
         )
 
+        # the demand as built, kept so an update can scale from it rather than compound
+        self.demand_as_built: dict[tuple[str, str, int], float] = projected_demand
+
         # Demand, mutable so the integrator can update it each iteration
         self.demand = Param(
             self.region_analyze,

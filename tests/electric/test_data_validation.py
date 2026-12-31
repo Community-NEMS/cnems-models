@@ -697,7 +697,7 @@ def test_build_cost_coverage_names_missing_year(validation_log):
 
 
 def test_data_validation_error_survives_pickling() -> None:
-    """Pool workers return exceptions to the parent by pickling them."""
+    """Worker processes return exceptions to the parent by pickling them."""
     error = pickle.loads(pickle.dumps(DataValidationError('Data validation failed.')))
     assert isinstance(error, DataValidationError) and isinstance(error, ValueError)
     assert str(error) == 'Data validation failed.'

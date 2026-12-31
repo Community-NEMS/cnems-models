@@ -134,14 +134,24 @@ class MagicSequencer(ModelSequencer[MagicModel, MagicConfig, None]):
         return self.model
 
     def update_model(self, update_packages: Sequence[UpdatePackage], **kwargs) -> MagicModel:
-        """Not implemented; the magic model is rebuilt each iteration rather than updated.
+        """Read the packages and advance the model's sequence number by one.
 
-        Raises
-        ------
-        NotImplementedError
-            Always.
+        Built at sequence 0, the model's *k*-th update brings it to *k*, which seeds the signal
+        :class:`MagicUpdateWriter` fabricates.
+
+        Parameters
+        ----------
+        update_packages : Sequence[UpdatePackage]
+            Read by :class:`MagicUpdateReader`, which has no handlers, so any package raises.
+
+        Returns
+        -------
+        MagicModel
+            The same model instance, updated.
         """
-        raise NotImplementedError()
+        self._reader.read(update_packages, None)
+        self.model.sequence_number += 1
+        return self.model
 
     def solve_model(self, **kwargs) -> tuple[ModelType, IterationStatus]:
         """Solve the magic model.

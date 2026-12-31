@@ -520,7 +520,7 @@ class RegionCrosswalk:
 class CrosswalkSet:
     """The region crosswalks available to a run, keyed by unordered model pair.
 
-    Frozen and picklable, so it travels to pool workers with the rest of a model's work.
+    Frozen and picklable, so it travels to worker processes with the rest of a model's work.
 
     Attributes
     ----------

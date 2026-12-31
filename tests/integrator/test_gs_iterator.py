@@ -8,29 +8,19 @@ Created on:  10/2/26
 Tests for the Gauss-Seidel iterator.
 """
 
-import logging
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 from cnems.common.common_config import parse_config_file
-from cnems.common.log_setup import _retire_previous_setup
 from cnems.common.model_sequencer import IterationStatus
 from cnems.common.models_modes import ModelType
 from cnems.definitions import PROJECT_ROOT
 from cnems.integrator.gauss_seidel.gs_iterator import GaussSeidelIterator
 from cnems.integrator.iterative_sequencer import RunStatus
 
-
-@pytest.fixture
-def restore_logging() -> Iterator[None]:
-    """Undo the run's root logging setup, so later tests in this worker do not log through it."""
-    root = logging.getLogger()
-    level = root.level
-    yield
-    _retire_previous_setup()
-    root.setLevel(level)
+# TODO:  This runs on the shipped data.  Once the codebase is stable, consider deleting it in favor
+#        of the magic network tests (test_magic_network.py).
 
 
 @pytest.mark.usefixtures('restore_logging')

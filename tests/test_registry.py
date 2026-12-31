@@ -20,8 +20,12 @@ from cnems.models.registry import REGISTRY, build_model_config, build_model_conf
 
 
 def test_every_model_registered() -> None:
-    """Every concrete model type has an entry, each with a sequencer and a distinct section."""
-    assert set(REGISTRY) == set(ModelType) - {ModelType.ALL}
+    """Every concrete model type has an entry, each with a sequencer and a distinct section.
+
+    The magic network's names are left out:  only its tests register them.
+    """
+    network = {ModelType.MAGIC_DEMAND, ModelType.MAGIC_PRICE, ModelType.MAGIC_SUPPLY}
+    assert set(REGISTRY) == set(ModelType) - {ModelType.ALL} - network
     for entry in REGISTRY.values():
         assert issubclass(entry.sequencer_class, ModelSequencer)
     sections = [entry.section for entry in REGISTRY.values()]

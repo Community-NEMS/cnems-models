@@ -52,7 +52,7 @@ def run_standalone(
 def run_models(common_config: CommonConfig, remainder: dict[str, Any]) -> list[IterationStatus]:
     """Build, solve, and postprocess each model in ``models_to_run``, one after another.
 
-    ``ModelType.ALL`` expands to every production model; the test models (``NAMED_ONLY``)
+    ``ModelType.ALL`` expands to every production model; the development models (``DEV_MODELS``)
     run only when named.  Every model's config is built before any model runs, so a missing or
     invalid config section fails the whole run up front, with each problem logged.  A failed
     solve does not stop the other models; each model's status is returned at the end.

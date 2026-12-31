@@ -41,6 +41,9 @@ logger = logging.getLogger(__name__)
 SECTOR_SUPERSEDED_BY: dict[type[UpdatePackage], str] = {
     NGElectricalDemandPackage: 'electric_power',
 }
+# The sectors another model can supply, which an NGDemandScaler leaves alone, so its result does
+# not depend on whether the supplied demand is written before or after it.
+SUPPLIED_SECTORS = frozenset(SECTOR_SUPERSEDED_BY.values())
 
 # Fractional change (either direction) in a received (region, year) demand, relative to the held
 # value it replaces, above which a warning is logged.
@@ -133,7 +136,7 @@ class NGUpdateReader(UpdatePackageReader[NGData]):
     # pyrefly cannot type either form of singledispatchmethod.register against typeshed
     @apply_package.register  # type: ignore[no-matching-overload]
     def _(self, update_package: NGDemandScaler, data: NGData) -> None:
-        """Scale every entry of the projected ``demand`` table by the package scalar.
+        """Scale the projected ``demand`` of every sector outside ``SUPPLIED_SECTORS``.
 
         Parameters
         ----------
@@ -143,12 +146,15 @@ class NGUpdateReader(UpdatePackageReader[NGData]):
             The loaded data; ``data['demand']`` is modified in place.
         """
         demand = data['demand']
+        scaled = 0
         for key in demand:
-            demand[key] *= update_package.scalar
+            if key[1] not in SUPPLIED_SECTORS:
+                demand[key] *= update_package.scalar
+                scaled += 1
         logger.info(
             'Scaled NG demand by factor %0.3f (%d region-sector-year entries)',
             update_package.scalar,
-            len(demand),
+            scaled,
         )
 
     # pyrefly cannot type either form of singledispatchmethod.register against typeshed
@@ -372,4 +378,32 @@ class NGModelUpdateReader(UpdatePackageReader[NGModel]):
             'Set Q0 from the HSM capacity for %d (region, year) entries:  national %.0f Bcf/yr',
             len(values),
             sum(values.values()),
+        )
+
+    # pyrefly cannot type either form of singledispatchmethod.register against typeshed
+    @apply_package.register  # type: ignore[no-matching-overload]
+    def _(self, update_package: NGDemandScaler, data: NGModel) -> None:
+        """Set the demand of every sector outside ``SUPPLIED_SECTORS`` to its built value x scalar.
+
+        Scaled from ``NGModel.demand_as_built``, not the held value, so the result depends only
+        on the package and matches a rebuild with it:  applying one twice is the same as once.
+
+        Parameters
+        ----------
+        update_package : NGDemandScaler
+            Carries the multiplier to apply.
+        data : NGModel
+            The built model; its ``demand`` parameter is modified in place.
+        """
+        scaled = 0
+        for key in data.demand:
+            region, sector, year = key
+            if sector not in SUPPLIED_SECTORS:
+                built = data.demand_as_built.get((region, sector, year), 0.0)
+                data.demand[key] = built * update_package.scalar
+                scaled += 1
+        logger.info(
+            'Scaled NG demand by factor %0.3f (%d region-sector-year entries)',
+            update_package.scalar,
+            scaled,
         )

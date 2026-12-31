@@ -183,7 +183,7 @@ class IterativeSequencer[ConfigT: IterativeSequencerConfig](ABC):
 
         The one iteration step every scheme shares:  a scheme that holds its models calls
         ``update_model`` and then this; one that rebuilds each iteration calls ``build_model``
-        first.  Static, so a pool worker can call it without an iterator instance.
+        first.  Static, so a worker process can call it without an iterator instance.
 
         Parameters
         ----------

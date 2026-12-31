@@ -257,7 +257,7 @@ def test_crosswalk_set_get_is_order_free_and_raises_when_absent() -> None:
 
 
 def test_crosswalk_set_pickles(crosswalk: RegionCrosswalk) -> None:
-    """A crosswalk set survives the trip to a pool worker and maps the same values."""
+    """A crosswalk set survives the trip to a worker process and maps the same values."""
     xwalks = CrosswalkSet(crosswalks={ELEC_NG: crosswalk})
     clone = pickle.loads(pickle.dumps(xwalks))
     values = unit_series('mountain')

@@ -28,6 +28,7 @@ from cnems.common.accounting.accounting_config import (
     AccountingConfig,
 )
 from cnems.common.models_modes import ModelType, RunMode
+from cnems.common.myopics.myopic_config import MyopicConfig
 from cnems.definitions import PROJECT_ROOT
 
 logger = getLogger(__name__)
@@ -45,6 +46,8 @@ class CommonConfig(BaseModel):
     common_data_path: Path
     residential_data_path: Path
     output_path: Path
+    # results database; a relative path resolves under ``output_path``
+    database_path: Path = Path('cnems_db.sqlite')
     scenario_name: str
     temporal_resolution: str
     # first calendar year represented when years are aggregated; aggregation is on exactly when
@@ -57,6 +60,8 @@ class CommonConfig(BaseModel):
     accounting: AccountingConfig = Field(
         default_factory=lambda: DEFAULT_ACCOUNTING_CONFIG.model_copy()
     )
+    # myopic settings from the ``[common.myopic]`` table; required by the myopic run modes only
+    myopic: MyopicConfig | None = None
     # the claimed ``<output_path>/<scenario_name>[_<n>]`` folder; set by ``make_scenario_dir``
     _output_folder: Path | None = PrivateAttr(default=None)
 
@@ -111,6 +116,23 @@ class CommonConfig(BaseModel):
             raise ValueError(msg)
         return self
 
+    @model_validator(mode='after')
+    def check_myopic(self) -> CommonConfig:
+        """Require ``[common.myopic]`` and at least two summary years in a myopic run mode."""
+        if self.mode is RunMode.STANDALONE_MYOPIC:
+            if self.myopic is None:
+                msg = f'run mode {self.mode.value!r} requires a [common.myopic] table'
+                logger.error(msg)
+                raise ValueError(msg)
+            if len(self.summary_years) < 2:
+                msg = (
+                    f'run mode {self.mode.value!r} needs at least two summary_years, got '
+                    f'{self.summary_years}'
+                )
+                logger.error(msg)
+                raise ValueError(msg)
+        return self
+
     @property
     def aggregate_years(self) -> bool:
         """Whether years are aggregated.
@@ -137,12 +159,22 @@ class CommonConfig(BaseModel):
             return self.aggregate_start_year
         return self.summary_years[0]
 
+    @property
+    def horizon_end_year(self) -> int:
+        """Last calendar year represented; loan payments are costed through its end.
+
+        The last summary year, since aggregation maps each block onto its last year.  Like
+        :attr:`discount_base_year`, it is fixed for the run, myopic windows included.
+        """
+        return self.summary_years[-1]
+
     @model_validator(mode='after')
     def check_paths(self):
         """Resolve the common-data/output/residential paths against PROJECT_ROOT.
 
         The output and residential paths are also checked for usability; ``common_data_path`` is
-        not, since some models (e.g. natural gas) carry a placeholder that does not exist.
+        not, since some models (e.g. natural gas) carry a placeholder that does not exist.  A
+        relative ``database_path`` is resolved under the output path; an absolute one is kept.
         """
         # TODO:  remove the assumption here that the path is relative to project root
         self.common_data_path = PROJECT_ROOT / self.common_data_path
@@ -154,6 +186,7 @@ class CommonConfig(BaseModel):
             raise ValueError(
                 f'Output path {self.output_path} is not a usable directory: {e}'
             ) from e
+        self.database_path = self.output_path / self.database_path
         self.residential_data_path = PROJECT_ROOT / self.residential_data_path
         if not self.residential_data_path.is_dir():
             raise ValueError(

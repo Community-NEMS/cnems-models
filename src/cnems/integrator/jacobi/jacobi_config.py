@@ -14,8 +14,8 @@ from typing import Annotated
 
 from pydantic import Field, PositiveInt
 
-from cnems.common.iterative_sequencer import IterativeSequencerConfig
 from cnems.integrator.iteration_monitor import DeltaMode
+from cnems.integrator.iterative_sequencer import IterativeSequencerConfig
 
 # the iterator's own settings file, read by default
 DEFAULT_JACOBI_CONFIG_PATH = Path(__file__).with_name('jacobi_config.toml')

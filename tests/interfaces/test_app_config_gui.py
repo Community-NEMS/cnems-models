@@ -15,6 +15,7 @@ import pytest
 from pydantic import ValidationError
 
 from cnems.common.common_config import CommonConfig, parse_config_file
+from cnems.common.models_modes import RunMode
 from cnems.definitions import PROJECT_ROOT
 from cnems.models.electricity.elec_config import ElecConfig
 from cnems.tools.interfaces.runner.config_gui import (
@@ -134,3 +135,25 @@ def test_save_keeps_carried_accounting(config_pair, tmp_path):
 
     reloaded_common, _ = parse_config_file(target)
     assert reloaded_common.accounting.model_dump(mode='json') == accounting
+
+
+def test_save_keeps_carried_myopic(config_pair, tmp_path):
+    """A standalone-myopic config saves only with its myopic settings carried in, as app.py does."""
+    common_config, elec_config = config_pair
+    myopic = {'view': 2, 'step': 1, 'unmet_load_reversion': True}
+    myopic_config = CommonConfig(
+        **common_config.model_dump()
+        | {'mode': RunMode.STANDALONE_MYOPIC, 'summary_years': [2030, 2031], 'myopic': myopic}
+    )
+    input_ids, input_values = _to_ids_and_values(myopic_config, elec_config)
+    common_raw, elec_raw = parse_form_values(input_ids, input_values)
+    assert 'myopic' not in common_raw
+
+    target = tmp_path / 'last_app_config.json'
+    with pytest.raises(ConfigValidationError):
+        save_configs(common_raw, elec_raw, path=target)
+
+    save_configs(common_raw | {'myopic': myopic}, elec_raw, path=target)
+
+    reloaded_common, _ = parse_config_file(target)
+    assert reloaded_common == myopic_config

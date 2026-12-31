@@ -525,6 +525,19 @@ Because the model is a QP it carries no simplex basis, so a warm start is soluti
 coupling parameters rather than a basis.
 
 
+## Myopic runs
+
+The model runs in the [standalone myopic](../run_modes/myopic.md) run mode. Nothing carries from one window to the next: every
+constraint holds within a single year (storage injection and withdrawal balance each year, and
+no inventory is carried), pipeline and LNG capacities are inputs rather than decisions, and the
+objective is an undiscounted sum over years. A myopic run therefore gives the perfect-foresight
+results year for year, for any `view` and `step`.
+
+Each accepted window writes its results to the results database, in `ng_`-prefixed tables: the
+supply steps (`sstep`), `production_total`, `pipe_flow`, `lng_import`, `lng_export_step`,
+`stor_inject`, `stor_withdraw`, `unserved`, `slack_demand`, and the regional price
+(`ng_gas_price`, from `poll_gas_price`). A myopic run writes no CSVs.
+
 ## Requirements
 
 Declared in `pyproject.toml` and managed with pixi, `pixi install` is all that is needed.

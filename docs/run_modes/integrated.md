@@ -4,7 +4,7 @@ An integrated run solves several models repeatedly, passing results between them
 round, so that each model's inputs reflect the other models' latest solutions: gas prices in the
 electricity model, electricity-sector gas burn in the natural gas model, and so on. The main
 integrated driver is `JacobiIterator` in `src/cnems/integrator/jacobi/jacobi_iterator.py`, a
-subclass of the `IterativeSequencer` base class (`src/cnems/common/iterative_sequencer.py`); an
+subclass of the `IterativeSequencer` base class (`../../src/cnems/integrator/iterative_sequencer.py`); an
 experimental Gauss-Seidel driver is described [below](#gauss-seidel-iteration-experimental). The first runs through `cnems.main` with a config whose `[common]` mode is `"integrated jacobi"`:
 
 ```sh
@@ -225,6 +225,15 @@ Magic HSM has no objective, so a run of the pair stops on C-NGMM's. Before any b
 - a `[magic_hsm] ng_input_path` other than `[natural_gas] input_path`;
 - a `[magic_hsm] reference_dollar_year` other than `PRICE_DOLLAR_YEAR` in
   `src/cnems/models/natural_gas/constants.py`.
+
+## Myopic Integrated Runs (future work)
+
+Integrated runs are perfect-foresight only for now: each model solves all of its summary years at
+once. A multi-model myopic run, with the models stepping through the horizon window by window and
+exchanging packages within each window, is future work. It will need a driver in
+`cnems.integrator` and a rule for cross-model reversion: whether one model's failed window should
+revert the others, or hold them until it catches up. Today a single model can run myopically on
+its own; see [Myopic Runs](myopic.md).
 
 ## Inter-model Communication
 

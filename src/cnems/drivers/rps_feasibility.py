@@ -16,7 +16,7 @@ from typing import Any
 
 from cnems.common.common_config import CommonConfig
 from cnems.common.models_modes import ModelType, resolve_models_to_run
-from cnems.executors.run_log import start_run_log
+from cnems.drivers.run_log import start_run_log
 from cnems.models.electricity.elec_config import ElecConfig
 from cnems.models.electricity.rps_feasibility import (
     RPS_FEASIBILITY_FILE,

@@ -93,6 +93,8 @@ app.layout = dbc.Container(
         html.Div(id='config-editor'),
         # the loaded [common.accounting] settings, which have no form fields, kept for the save
         dcc.Store(id='loaded-accounting'),
+        # likewise the loaded [common.myopic] settings, if any
+        dcc.Store(id='loaded-myopic'),
         dbc.Button('Save Changes', id='save-toml-button', className='mt-2', disabled=False),
     ],
     fluid=True,
@@ -104,6 +106,7 @@ app.layout = dbc.Container(
     Output('config-editor', 'children'),
     Output('save-toml-button', 'disabled'),
     Output('loaded-accounting', 'data'),
+    Output('loaded-myopic', 'data'),
     Input('config-editor', 'id'),
     prevent_initial_call=False,
 )
@@ -115,17 +118,20 @@ def load_config_editor(_):
 
     Returns
     -------
-        list of Dash components for the config editor, whether the Save button is disabled, and
-        the loaded accounting settings (``None`` on a load error)
+        list of Dash components for the config editor, whether the Save button is disabled, the
+        loaded accounting settings (``None`` on a load error), and the loaded myopic settings
+        (``None`` on a load error or when the config has none)
     """
     try:
         common_config, elec_config, _path = load_config()
     except Exception as exc:  # noqa: BLE001 - surface any config error in the UI
         logger.error('Failed to load configuration: %s', exc)
-        return [html.Div(f'Error loading configuration: {exc}', style={'color': 'red'})], True, None
+        error = html.Div(f'Error loading configuration: {exc}', style={'color': 'red'})
+        return [error], True, None, None
 
     accounting = common_config.accounting.model_dump(mode='json')
-    return build_config_form(common_config, elec_config), False, accounting
+    myopic = common_config.myopic.model_dump(mode='json') if common_config.myopic else None
+    return build_config_form(common_config, elec_config), False, accounting, myopic
 
 
 # Save the modified config as a combined JSON file
@@ -135,9 +141,10 @@ def load_config_editor(_):
     State({'type': 'config-input', 'section': dash.ALL, 'field': dash.ALL}, 'value'),
     State({'type': 'config-input', 'section': dash.ALL, 'field': dash.ALL}, 'id'),
     State('loaded-accounting', 'data'),
+    State('loaded-myopic', 'data'),
     prevent_initial_call=True,
 )
-def save_config_editor(n_clicks, input_values, input_ids, accounting):
+def save_config_editor(n_clicks, input_values, input_ids, accounting, myopic):
     """Validates the edited config form values and saves them as a combined JSON file.
 
     Parameters
@@ -151,6 +158,9 @@ def save_config_editor(n_clicks, input_values, input_ids, accounting):
     accounting :
         the accounting settings loaded with the form, carried into the save since the form has
         no fields for them; ``None`` leaves the defaults
+    myopic :
+        the myopic settings loaded with the form, carried into the save likewise; ``None`` when
+        the loaded config has none
 
     Returns
     -------
@@ -162,6 +172,8 @@ def save_config_editor(n_clicks, input_values, input_ids, accounting):
     common_raw, elec_raw = parse_form_values(input_ids, input_values)
     if accounting is not None:
         common_raw['accounting'] = accounting
+    if myopic is not None:
+        common_raw['myopic'] = myopic
     try:
         save_configs(common_raw, elec_raw)
     except ConfigValidationError as exc:

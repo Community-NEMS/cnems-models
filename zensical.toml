@@ -25,6 +25,7 @@ nav = [
     { "Electricity" = [
       { "Model" = "models/electricity.md" },
       { "Portfolio Standards" = "models/electricity_rps.md" },
+      { "Policies" = "models/electricity_policy.md" },
       { "Myopic Runs" = "models/electricity_myopic.md" },
     ] },
     { "Natural Gas" = "models/natural_gas.md" },

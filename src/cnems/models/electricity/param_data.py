@@ -22,6 +22,7 @@ from pandas import DataFrame
 from cnems.common.common_config import CommonConfig
 from cnems.common.season import Season
 from cnems.common.utilities import scale_load, scale_load_with_enduses
+from cnems.models.electricity.build_bans import BuildLocation, resolve_build_bans
 from cnems.models.electricity.data_ingestor import (
     TIME_BASED_DFS,
     FilterPackage,
@@ -262,9 +263,24 @@ class ParamData:
         # to populate other sets in ModelSets
         supply_curve_index_vals = {CI(*t) for t in self.param_frames['available_capacity'].index}
         cap_cost_index_vals = {CI(*t) for t in self.param_frames['capital_cost'].index}
+        # the regional build bans (build_bans only) take their locations out of the buildable set
+        banned_builds: frozenset[BuildLocation] = frozenset()
+        if elec_config.build_bans:
+            policy = load_policy_data(elec_config.policy_path, keys={'regional_build_ban'})
+            banned_builds = resolve_build_bans(
+                policy['regional_build_ban'],
+                techs=model_sets.tech,
+                # pyrefly: ignore[bad-argument-type]  - load_property_data's list[str] is loose:
+                # the (tech, step) index is read as a tuple
+                buildable=model_sets.tech_builds,
+                regions=model_sets.region,
+                domestic=model_sets.region_domestic,
+                region_analyze=model_sets.region_analyze,
+            )
         model_sets.build_advanced_indexes(
             available_capacity_index=supply_curve_index_vals,
             cap_cost_index=cap_cost_index_vals,  # <-- informs buildable tech
+            banned_builds=banned_builds,
         )
 
         # populate the trade indices based on gathered parameter data
@@ -496,7 +512,8 @@ class ParamData:
         model_sets : ModelSets
             updated in place via ``build_rps_sets``.
         """
-        raw = load_policy_data(self.elec_config.policy_path)['rps_requirement']
+        policy = load_policy_data(self.elec_config.policy_path, keys={'rps_requirement'})
+        raw = policy['rps_requirement']
         requirements = resolve_requirements(
             raw,
             groups=model_sets.rps_group_techs,

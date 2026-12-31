@@ -165,9 +165,11 @@ vice versa, so the two stay in agreement.
 
 - `elec_config.py` — pydantic `ElecConfig` (`region_filter`, switches for `regional_exchange` /
   `capacity_expansion` / `reserve_margin_required` / `spinning_reserve_required` / `ramping_required` /
-  `rps_required`, `expansion_learning_type`, `load_scale_mode`) plus supporting enums.
+  `rps_required` / `build_bans`, `expansion_learning_type`, `load_scale_mode`) plus supporting enums.
 - `rps.py` (RPS group/requirement resolution, pure functions) and `rps_feasibility.py` (the
   pre-solve RPS report); user docs in `docs/models/electricity_rps.md`.
+- `build_bans.py` (regional build ban resolution, a pure function); user docs in
+  `docs/models/electricity_policy.md`.
 - `model_sets.py` — `ModelSets`: regional, temporal, and technology-based sets, including many sparse
   index sets (e.g. `generation_total_index`, `capacity_builds_index`, `trade_interregional_index`) built
   by crossing raw data against switches. `src/cnems/models/electricity/README.md` is the full
@@ -196,7 +198,8 @@ vice versa, so the two stay in agreement.
   transmission, supply curves, etc., `ElecConfig.input_path`), and `policy/` (policy tables such as `rps_requirement.csv`,
   `ElecConfig.policy_path`). The shipped `policy/rps_requirement.csv` and
   `properties/rps_group.csv` are the RPS demonstration run by `run_configs/rps_check_config.toml`;
-  they are read only when `rps_required` is on.
+  they are read only when `rps_required` is on. The `policy/regional_build_ban.csv` holds
+  the AEO2026 regional build bans, read only when `build_bans` is on.
   `datapackage.json` sits at the top of `input/electricity/`. `input/electricity_light/` mirrors
   this layout.
 - Do not alter the formulation of the math model (constraints and objective functions) in electricity

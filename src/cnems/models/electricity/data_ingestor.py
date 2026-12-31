@@ -12,7 +12,7 @@ initialization
 
 import json
 import logging
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from csv import DictReader
 from dataclasses import dataclass
 from pathlib import Path
@@ -490,8 +490,10 @@ def load_property_data(
     return res
 
 
-def load_policy_data(policy_dir: Path) -> dict[str, dict[tuple, float]]:
-    """Load every policy source into a dict of index-tuple -> value maps, unfiltered.
+def load_policy_data(
+    policy_dir: Path, keys: Collection[str] | None = None
+) -> dict[str, dict[tuple, float]]:
+    """Load policy sources into a dict of index-tuple -> value maps, unfiltered.
 
     No region/year filter is applied (policy region columns may hold keywords such as
     ``all``); screening against the model's sets happens in processing.  As in
@@ -502,14 +504,19 @@ def load_policy_data(policy_dir: Path) -> dict[str, dict[tuple, float]]:
     policy_dir : Path
         directory holding the policy CSVs named in ``POLICY_SOURCES``
         (``ElecConfig.policy_path``).
+    keys : Collection[str], optional
+        the ``POLICY_SOURCES`` keys to load, so each switch reads only its own table; None
+        loads every source.
 
     Returns
     -------
     dict[str, dict[tuple, float]]
-        One entry per ``POLICY_SOURCES`` key; empty for absent optional files.
+        One entry per loaded key; empty for absent optional files.
     """
     res: dict[str, dict[tuple, float]] = {}
     for k, source in POLICY_SOURCES.items():
+        if keys is not None and k not in keys:
+            continue
         file_path = policy_dir / source.filename
         if not source.required and not file_path.exists():
             logger.info('Optional policy source %s absent (%s); using empty data', k, file_path)

@@ -18,3 +18,12 @@ filename = "rps_requirement.csv"
 index_cols = ["group_id", "region", "requirement_type", "first_year"]
 value_col = "min_share_frac"
 required = false  # rps_required
+
+[[policy_source]]
+# is_banned 1 bars new builds at the (region, tech, step); a 0 row has no effect.  Existing
+# capacity is kept.
+key = "regional_build_ban"
+filename = "regional_build_ban.csv"
+index_cols = ["region", "tech", "step"]
+value_col = "is_banned"
+required = false  # build_bans

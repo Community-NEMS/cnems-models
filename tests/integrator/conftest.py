@@ -17,11 +17,11 @@ from pathlib import Path
 import pytest
 
 from cnems.common.common_config import CommonConfig
-from cnems.common.iterative_sequencer import RunStatus
 from cnems.common.log_setup import _retire_previous_setup
 from cnems.common.model_sequencer import IterationResult
 from cnems.common.models_modes import ModelType
 from cnems.integrator.gauss_seidel.gs_iterator import GaussSeidelIterator
+from cnems.integrator.iterative_sequencer import RunStatus
 from cnems.integrator.jacobi.jacobi_iterator import JacobiIterator
 from cnems.models.registry import REGISTRY, ModelEntry
 from tests.integrator.magic_network import MAGIC_NETWORK, MAGIC_PACKAGES, MagicNodeConfig

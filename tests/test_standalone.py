@@ -6,7 +6,7 @@ Written with:  Claude Opus 5.5 (Anthropic)
 Contact:  jeff@westernspark.us
 Created on:  9/29/26
 
-Tests for the standalone executor (``cnems.executors.standalone``) and the sequencer's ``run``.
+Tests for the standalone driver (``cnems.drivers.standalone``) and the sequencer's ``run``.
 """
 
 import sys
@@ -19,10 +19,10 @@ import pytest
 
 from cnems import main as app
 from cnems.common.common_config import CommonConfig
-from cnems.common.iterative_sequencer import RunStatus
 from cnems.common.model_sequencer import IterationStatus
 from cnems.common.models_modes import ModelType, RunMode
-from cnems.executors import standalone
+from cnems.drivers import standalone
+from cnems.integrator.iterative_sequencer import RunStatus
 from cnems.models.magic.magic_model import MagicSequencer
 from cnems.models.registry import REGISTRY
 
@@ -124,6 +124,8 @@ def test_failed_solve_skips_postprocess(
         (RunMode.STANDALONE, [IterationStatus.BEST, IterationStatus.USABLE], 0),
         (RunMode.STANDALONE, [IterationStatus.USABLE, IterationStatus.PENALTY], 3),
         (RunMode.STANDALONE, [IterationStatus.PENALTY, IterationStatus.ERROR], 1),
+        (RunMode.STANDALONE_MYOPIC, [IterationStatus.BEST, IterationStatus.USABLE], 0),
+        (RunMode.STANDALONE_MYOPIC, [IterationStatus.BEST, IterationStatus.PENALTY], 3),
         (RunMode.RPS_FEASIBILITY, None, 0),
         (RunMode.INTEGRATED_JACOBI, RunStatus.CONVERGED, 0),
         (RunMode.INTEGRATED_JACOBI, RunStatus.ERROR, 1),
@@ -138,6 +140,9 @@ def test_cli_exit_codes(
     it = SimpleNamespace(run=lambda *a: (outcome, {}))
     monkeypatch.setattr(app, 'parse_config_file', lambda _: (SimpleNamespace(mode=mode), {}))
     monkeypatch.setattr(app, 'run_standalone', lambda *a, **kw: outcome)
+    monkeypatch.setattr(
+        app, 'StandaloneMyopicDriver', lambda: SimpleNamespace(run=lambda *a, **kw: outcome)
+    )
     monkeypatch.setattr(app, 'run_rps_feasibility', lambda *a, **kw: Path())
     monkeypatch.setattr(app, 'JacobiIterator', lambda: it)
     monkeypatch.setattr(app, 'GaussSeidelIterator', lambda: it)

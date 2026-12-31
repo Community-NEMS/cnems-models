@@ -13,11 +13,11 @@ from pathlib import Path
 import pytest
 
 from cnems.common.common_config import parse_config_file
-from cnems.common.iterative_sequencer import RunStatus
 from cnems.common.model_sequencer import IterationStatus
 from cnems.common.models_modes import ModelType
 from cnems.definitions import PROJECT_ROOT
 from cnems.integrator.gauss_seidel.gs_iterator import GaussSeidelIterator
+from cnems.integrator.iterative_sequencer import RunStatus
 
 # TODO:  This runs on the shipped data.  Once the codebase is stable, consider deleting it in favor
 #        of the magic network tests (test_magic_network.py).

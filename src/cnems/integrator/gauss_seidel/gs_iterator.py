@@ -23,7 +23,6 @@ from typing import Any
 from rich.console import Console
 
 from cnems.common.common_config import CommonConfig, ModelConfig
-from cnems.common.iterative_sequencer import IterativeSequencer, RunStatus
 from cnems.common.log_setup import _scenario_log, setup_control_loop_logging
 from cnems.common.model_sequencer import (
     IterationResult,
@@ -56,6 +55,7 @@ from cnems.integrator.gauss_seidel.gs_config import (
     GaussSeidelConfig,
 )
 from cnems.integrator.iteration_monitor import IterationMonitor
+from cnems.integrator.iterative_sequencer import IterativeSequencer, RunStatus
 from cnems.models.registry import REGISTRY, build_model_configs
 
 logger = logging.getLogger(__name__)

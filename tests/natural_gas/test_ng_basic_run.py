@@ -19,7 +19,6 @@ import pytest
 from pyomo.common.numeric_types import value
 
 from cnems.common.common_config import CommonConfig
-from cnems.common.iterative_sequencer import IterativeSequencer
 from cnems.common.model_sequencer import IterationResult, IterationStatus
 from cnems.common.models_modes import ModelType
 from cnems.common.update_package import (
@@ -32,6 +31,7 @@ from cnems.common.update_package import (
     NGPricePackage,
 )
 from cnems.definitions import PROJECT_ROOT
+from cnems.integrator.iterative_sequencer import IterativeSequencer
 from cnems.models.natural_gas.constants import (
     UNSERVED_DEMAND_PENALTY,
     UNSERVED_PENALTY_TOL,

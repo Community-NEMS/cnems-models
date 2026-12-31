@@ -18,10 +18,10 @@ from typing import Any
 
 import pytest
 
-from cnems.common.iterative_sequencer import RunStatus
 from cnems.common.model_sequencer import IterationStatus
 from cnems.common.models_modes import ModelType
 from cnems.integrator.gauss_seidel.gs_iterator import GaussSeidelIterator
+from cnems.integrator.iterative_sequencer import RunStatus
 from cnems.integrator.jacobi.jacobi_iterator import JacobiIterator
 from tests.integrator.magic_network import SCRIPTED_FAILURE, MagicPriceSequencer, expected_values
 

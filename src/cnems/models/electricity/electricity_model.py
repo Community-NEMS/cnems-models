@@ -455,6 +455,9 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
         # terms carry the block's mean discount factor beside its weight.
         acct = common_config.accounting
         self.discount_base_year = pyo.Param(initialize=model_sets.discount_base_year)
+        # the run's last calendar year:  loan payments are costed through it, even in a myopic
+        # window that ends earlier
+        self.horizon_end_year = pyo.Param(initialize=model_sets.horizon_end_year)
         base_year = model_sets.discount_base_year
         self.discount_factor_year = pyo.Param(
             self.year,
@@ -528,6 +531,15 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
             initialize=all_frames['available_capacity'],
             within=pyo.NonNegativeReals,
         )
+        if elec_config.capacity_expansion:
+            # sparse:  only where existing capacity has a planned retirement
+            self.locked_capacity = pyo.Param(
+                self.region_analyze,
+                self.tech_step,
+                self.year,
+                initialize=all_dicts['locked_capacity'],
+                within=pyo.NonNegativeReals,
+            )
         # dev note:  a default of 0.0 is supplied because the indexing set is larger than the
         #            upper bound limit from the data
         self.capacity_factor_hourly = pyo.Param(
@@ -884,9 +896,9 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
         # if capacity expansion is on
         if elec_config.capacity_expansion:
             # builds are financed by a loan, re-amortized over the tech life; only the payments
-            # within the horizon are costed, discounted to the start of `discount_base_year` (see
-            # `loan_cost`)
-            last_year = max(self.year)
+            # within the horizon (through `horizon_end_year`) are costed, discounted to the start
+            # of `discount_base_year` (see `loan_cost`)
+            last_year = model_sets.horizon_end_year
 
             def discounted_loan_cost(capacity: Any, unit_cost: Any, year: int) -> Any:
                 """Discounted loan cost (DLC) of ``capacity * unit_cost`` built in ``year``.
@@ -894,7 +906,8 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
                 A representative year stands for its block of calendar years (``weight_year``)
                 and its capacity serves the whole block, so the loan begins in the block's first
                 year.  Without aggregation the block is ``year`` alone.  Payments are counted in
-                every calendar year through the last model year, all of which are represented.
+                every calendar year through ``horizon_end_year``, the run's last year, which a
+                myopic window may end before.
 
                 Parameters
                 ----------
@@ -1570,6 +1583,7 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
                 """Retirement upper bound.
 
                 Capacity Retired <= Operating Capacity
+                                   - Locked Capacity (has a planned retirement)
                                    + New Builds Capacity
                                    - Retired Capacity.
 
@@ -1595,6 +1609,11 @@ class PowerModel(pyo.ConcreteModel, IntegratedModel):
                     (
                         m.available_capacity[r, tech, step, y]  # noqa: SIM401
                         if (r, tech, step, y) in m.available_capacity
+                        else 0
+                    )
+                    - (
+                        m.locked_capacity[r, tech, step, y]  # noqa: SIM401
+                        if (r, tech, step, y) in m.locked_capacity
                         else 0
                     )
                     + (

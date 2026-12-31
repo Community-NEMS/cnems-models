@@ -128,6 +128,8 @@ When capacity_expansion is turned on, a user can select which technologies they 
 capabilities. Turning these switches on allows for builds and/or retirements of a given technology and supply curve
 step. These files are located in the input/electricity directory and are declared in property_sources.toml.
 
+Existing capacity that the input data retires in a later solved year cannot be retired early by the model.
+
 | Data column | Description                                                                                   | Values                                                       |                                 Notes                                 |
 |:------------|:---------------------------------------------------------------------------------------------:|:-------------------------------------------------------------|:---------------------------------------------------------------------:|
 | is_buildable | Contains switches for technologies and supply curve steps where capacity is allowed to build  | **False** = Not Allowed to Build <br> **True** = Allowed to Build |  Switches contained in tech_build.csv (property key tech_build)       |

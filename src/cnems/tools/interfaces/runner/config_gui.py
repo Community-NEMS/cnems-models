@@ -14,6 +14,7 @@ module-level side effect of spawning a docs HTTP server subprocess.
 
 import json
 import logging
+from contextlib import suppress
 from enum import Enum
 from pathlib import Path
 from types import UnionType
@@ -125,10 +126,12 @@ def _build_field_input(section: str, name: str, annotation: Any, current: Any) -
         return dbc.Input(id=field_id, type='number', value=current, debounce=True)
 
     if base is Path:
+        # database_path resolves under output_path, so a PROJECT_ROOT-relative form would move it
+        shown = str if name == 'database_path' else _display_path
         return dbc.Input(
             id=field_id,
             type='text',
-            value=_display_path(current) if current is not None else '',
+            value=shown(current) if current is not None else '',
             debounce=True,
         )
 
@@ -140,8 +143,8 @@ def _build_field_input(section: str, name: str, annotation: Any, current: Any) -
 def _build_section_rows(section: str, model_cls: type, instance: Any) -> list[Component]:
     """Build one labeled form row per field of `model_cls`, populated from `instance`.
 
-    Nested-model fields (e.g. `CommonConfig.accounting`) have no flat input and are left out;
-    app.py carries the loaded accounting settings into the save instead.
+    Nested-model fields (`CommonConfig.accounting` and `CommonConfig.myopic`) have no flat input
+    and are left out; app.py carries their loaded settings into the save instead.
     """
     rows: list[Component] = []
     for name, field in model_cls.model_fields.items():
@@ -149,6 +152,10 @@ def _build_section_rows(section: str, model_cls: type, instance: Any) -> list[Co
         if isinstance(base, type) and issubclass(base, BaseModel):
             continue
         current = getattr(instance, name)
+        if isinstance(instance, CommonConfig) and name == 'database_path':
+            # resolved under output_path, not PROJECT_ROOT, so it is shown relative to that
+            with suppress(ValueError):
+                current = current.relative_to(instance.output_path)
         component = _build_field_input(section, name, field.annotation, current)
         rows.append(
             html.Div(

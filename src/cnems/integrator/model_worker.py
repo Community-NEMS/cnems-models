@@ -27,11 +27,11 @@ from time import perf_counter
 from typing import Any, Self
 
 from cnems.common.common_config import CommonConfig, ModelConfig
-from cnems.common.iterative_sequencer import IterativeSequencer
 from cnems.common.log_setup import _scenario_log
 from cnems.common.model_sequencer import IterationResult, ModelSequencer
 from cnems.common.models_modes import ModelType
 from cnems.common.update_package import ExchangeSpec, UpdatePackage
+from cnems.integrator.iterative_sequencer import IterativeSequencer
 
 logger = logging.getLogger(__name__)
 

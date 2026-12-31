@@ -582,7 +582,7 @@ def patch_loaders(monkeypatch: pytest.MonkeyPatch, data: MiniModelData) -> None:
     )
     monkeypatch.setattr(
         'cnems.models.electricity.param_data.load_policy_data',
-        lambda _path: copy.deepcopy(data.policy),
+        lambda _path, keys=None: copy.deepcopy(data.policy),
     )
     monkeypatch.setattr(ParamData, 'build_load_dataframe', lambda self: data.load.copy())
 

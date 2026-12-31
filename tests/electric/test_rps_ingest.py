@@ -71,7 +71,7 @@ def test_rps_group_rows(properties_dir: Path) -> None:
 
 def test_rps_requirement_absent(tmp_path: Path) -> None:
     """The requirements table is optional:  absent, it loads as an empty dict."""
-    assert load_policy_data(tmp_path) == {'rps_requirement': {}}
+    assert load_policy_data(tmp_path)['rps_requirement'] == {}
 
 
 def test_rps_requirement_rows(tmp_path: Path) -> None:

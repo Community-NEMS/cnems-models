@@ -77,6 +77,7 @@ class ElecConfig(ModelConfig):
     ramping_required: bool
     load_scale_mode: LoadScaleMode
     rps_required: bool = False
+    build_bans: bool = False
 
     # TODO:  Clean this up when we refactor the path to scenario data.
     #        We should be referencing the top-level data folder with
@@ -95,7 +96,7 @@ class ElecConfig(ModelConfig):
         return self
 
     @model_validator(mode='after')
-    def check_switch_logic(self):
+    def check_switch_logic(self) -> ElecConfig:
         """Reject switch combinations the formulation cannot support."""
         # check for logic violations in switches
         # reserve margin requires capacity expansion
@@ -114,6 +115,12 @@ class ElecConfig(ModelConfig):
         # the RPS requirements table lives in policy_path
         if self.rps_required and not self.policy_path.is_dir():
             raise ValueError(f'rps_required requires a policy folder at {self.policy_path}')
+
+        # build bans remove buildable locations; their table lives in policy_path
+        if self.build_bans and not self.capacity_expansion:
+            raise ValueError('build_bans requires capacity_expansion')
+        if self.build_bans and not self.policy_path.is_dir():
+            raise ValueError(f'build_bans requires a policy folder at {self.policy_path}')
         return self
 
     @classmethod

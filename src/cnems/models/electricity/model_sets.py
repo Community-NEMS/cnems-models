@@ -313,8 +313,11 @@ class ModelSets:
             logger.warning('reserves_procurement_index is empty')
 
     def build_advanced_indexes(
-        self, available_capacity_index: Iterable[CI], cap_cost_index: Iterable[CI]
-    ):
+        self,
+        available_capacity_index: Iterable[CI],
+        cap_cost_index: Iterable[CI],
+        banned_builds: Collection[tuple[str, str, int]] = frozenset(),
+    ) -> None:
         """Use the available capacity and capital costs to build other index sets.
 
         Built by crossing techs with hours and capacity tech, step combos.  With expansion on,
@@ -322,6 +325,16 @@ class ModelSets:
         year from its first capital-cost year; builds are restricted to the capital-cost keys.
         The three pieces are kept as ``existing_capacity``, ``buildable_capacity`` and
         ``carried_capacity`` (see :meth:`capacity_origins`).
+
+        Parameters
+        ----------
+        available_capacity_index : Iterable[CI]
+            the ``available_capacity`` keys (existing capacity).
+        cap_cost_index : Iterable[CI]
+            the ``capital_cost`` keys.
+        banned_builds : Collection[tuple[str, str, int]], optional
+            (region, tech, step) locations left out of ``buildable_capacity`` (the regional build
+            bans); their existing capacity is kept.
         """
         existing_capacity_index = set(available_capacity_index)
         if not existing_capacity_index:
@@ -332,7 +345,9 @@ class ModelSets:
             buildable_capacity = {
                 idx
                 for idx in cap_cost_index
-                if (idx.tech, idx.step) in self.tech_builds and idx.region in self.region_analyze
+                if (idx.tech, idx.step) in self.tech_builds
+                and idx.region in self.region_analyze
+                and (idx.region, idx.tech, idx.step) not in banned_builds
             }
             newly_buildable = buildable_capacity - existing_capacity_index
             logger.info('Buildable capacity index size: %d', len(buildable_capacity))

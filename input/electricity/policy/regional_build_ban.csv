@@ -1,0 +1,7 @@
+region,tech,step,is_banned,notes
+8,1,3,1,NYCW new coal; NEMS AEO2026 UPBLDREG -99.999 for plant types 33-38; AEO2026 EMM assumptions Table 4 p. 7 NA
+8,6,1,1,NYCW new nuclear; NEMS AEO2026 UPBLDREG -99.999 for plant types 53-54; AEO2026 EMM assumptions Table 4 p. 7 NA
+21,1,3,1,CANO new coal; NEMS AEO2026 UPBLDREG -99.999 for plant types 33-38; AEO2026 EMM assumptions Table 4 p. 7 NA
+21,6,1,1,CANO new nuclear; NEMS AEO2026 UPBLDREG -99.999 for plant types 53-54; AEO2026 EMM assumptions Table 4 p. 8 NA
+22,1,3,1,CASO new coal; NEMS AEO2026 UPBLDREG -99.999 for plant types 33-38; AEO2026 EMM assumptions Table 4 p. 7 NA
+22,6,1,1,CASO new nuclear; NEMS AEO2026 UPBLDREG -99.999 for plant types 53-54; AEO2026 EMM assumptions Table 4 p. 8 NA

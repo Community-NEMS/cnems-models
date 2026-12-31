@@ -43,7 +43,7 @@ through the model configuration.
 | $\Theta_{ht^{max}}$    | generation_hydro_ub_index                     | Sparse Set | Hydroelectric generation upper bound set                     |
 | $\Theta_{hs}$          | seasonal_hydro_index                       | Sparse Set | Hydroelectric generation seasonal upper bound set            |
 | $\Theta_{ret}$         | capacity_retirements_index                    | Sparse Set | Retirable capacity set: the $\Theta_{SC}$ entries whose (tech, step) is retirable |
-| $\Theta_{new}$         | capacity_build_index                   | Sparse Set | Buildable capacity set: the `capital_cost` keys whose (tech, step) is in tech_buildable, in region_analyze |
+| $\Theta_{new}$         | capacity_build_index                   | Sparse Set | Buildable capacity set: the `capital_cost` keys whose (tech, step) is in tech_buildable, in region_analyze, less the (region, tech, step) locations banned when build_bans is on |
 | $\Theta_{cc}$          | capital_cost.index_set()                      | Sparse Set | Set of capacity costs                                        |
 | $\Theta_{cc0}$         | capital_cost_initial.keys()              | Sparse Set | Set of initial year's capacity costs                         |
 | $\Theta_{SBFH}$        | storage_first_hour_balance_index              | Sparse set | First hour storage balance set                               |
@@ -507,7 +507,9 @@ With `capacity_expansion` true, the model can build and retire capacity in each 
 minus all retirements in solved years up to and including $y$. A change placed in year $y$ therefore counts for the whole
 of year $y$; with year aggregation it also counts for every calendar year that $y$ stands for, and $CAP^{exist}$ is then
 the average over those years. Builds are possible only for the technology and step pairs marked buildable in
-`tech_build.csv`, and retirements only for those marked retirable in `tech_retire.csv`. The retirement bound (20) limits
+`tech_build.csv`, and retirements only for those marked retirable in `tech_retire.csv`. With `build_bans` on, no builds
+are possible at the (region, tech, step) locations banned in `policy/regional_build_ban.csv` (see
+[Regional Build Bans](electricity_policy.md#regional-build-bans)). The retirement bound (20) limits
 retirements in year $y$ to the existing capacity of year $y$, plus builds in earlier solved years, minus retirements in
 earlier solved years. With `capacity_expansion` false, (19) fixes total capacity at $CAP^{exist}$. The input data does
 not record whether $CAP^{exist}$ describes the start or the end of a year.
@@ -911,6 +913,8 @@ and year:
   `capital_cost` entry is implicitly dropped from the build set, so a buildable pair can be left
   out of a region or year by leaving out its cost. Leaving out a year only stops new builds in
   that year: capacity built earlier stays indexed and in service in every later year.
+- If `build_bans` is on, leave its (region, tech, step) out of `policy/regional_build_ban.csv`, or
+  give it `is_banned` 0.
 - If `expansion_learning_type` is `linear` or `nonlinear`, also give it a `capital_cost_initial`
   entry in every analyzed region. Unlike `capital_cost`, gaps here are errors.
 - Give it a `generation_cost` entry for every season and every year from its first
@@ -929,6 +933,13 @@ and year:
   the model build. `hydro_capacity_factor.csv` carries only region and season, and `ParamData`
   applies each row to every hydro (tech, step), so in practice this means a row for every season
   in each region where hydro can be built.
+
+### Regional Build Bans
+
+With `build_bans` on, the model cannot build at the (region, tech, step) locations banned in
+`policy/regional_build_ban.csv`. Existing capacity at a banned location is kept. See
+[Electricity Policies](electricity_policy.md#regional-build-bans) for the table, its checks and the
+AEO2026 bans it ships with.
 
 ### Portfolio Standards
 
